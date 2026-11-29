@@ -1239,8 +1239,7 @@ class HdMeetingModal extends Modal {
       todoPick.empty();
       todoPick.createEl('option', { value: '', text: 'Select existing To Do\u2026' });
       const tf = String(this.plugin.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '');
-      this.app.vault.getMarkdownFiles()
-        .filter((f) => !tf || f.path.startsWith(tf + '/'))
+      (this.plugin.markdownFilesIn ? this.plugin.markdownFilesIn(tf) : this.app.vault.getMarkdownFiles().filter((f)=>!tf||f.path.startsWith(tf+'/')))
         .sort((a, b) => b.stat.mtime - a.stat.mtime)
         .slice(0, 200)
         .forEach((f) => {
@@ -1325,8 +1324,7 @@ class HdMeetingModal extends Modal {
       pick.empty();
       pick.createEl('option', { value: '', text: 'Select a meeting…' });
       const folder = String(this.plugin.settings.meetingsFolder || 'Meetings').trim().replace(/^\/+|\/+$/g, '') || 'Meetings';
-      const files = this.app.vault.getMarkdownFiles()
-        .filter((f) => f.path.startsWith(folder + '/'))
+      const files = (this.plugin.markdownFilesIn ? this.plugin.markdownFilesIn(folder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(folder+'/')))
         .sort((a, b) => b.stat.mtime - a.stat.mtime);
       for (const f of files) {
         const opt = pick.createEl('option', { value: f.path, text: f.basename });
@@ -1630,8 +1628,7 @@ class HdTaskModal extends Modal {
       todoPick.empty();
       todoPick.createEl('option', { value: '', text: 'Select existing To Do…' });
       const tf = String(this.plugin.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '');
-      this.app.vault.getMarkdownFiles()
-        .filter((f) => !tf || f.path.startsWith(tf + '/'))
+      (this.plugin.markdownFilesIn ? this.plugin.markdownFilesIn(tf) : this.app.vault.getMarkdownFiles().filter((f)=>!tf||f.path.startsWith(tf+'/')))
         .sort((a, b) => b.stat.mtime - a.stat.mtime)
         .slice(0, 200)
         .forEach((f) => {
@@ -1690,10 +1687,9 @@ class HdTaskModal extends Modal {
 
     const scanOpenTasks = async () => {
       const tasksFolder = String(this.plugin.settings.tasksFolder || 'Tasks').trim().replace(/^\/+|\/+$/g, '');
-      const files = this.app.vault.getMarkdownFiles();
+      const files = (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(tasksFolder) : this.app.vault.getMarkdownFiles().filter((f) => !tasksFolder || f.path.startsWith(tasksFolder + '/')));
       const tasks = [];
       for (const f of files) {
-        if (!tasksFolder || !f.path.startsWith(tasksFolder + '/')) continue;
         let text;
         try { text = await this.app.vault.cachedRead(f); } catch (e) { continue; }
         const lines = text.split('\n');
@@ -1914,8 +1910,7 @@ class HdCaptureModal extends Modal {
       pick.empty();
       pick.createEl('option', { value: '', text: `Select ${type.label.toLowerCase()}…` });
       const folder = targetFolder;
-      const files = this.app.vault.getMarkdownFiles()
-        .filter((f) => f.path.startsWith(folder + '/'))
+      const files = (this.plugin.markdownFilesIn ? this.plugin.markdownFilesIn(folder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(folder+'/')))
         .filter((f) => {
           const fm = this.app.metadataCache.getFileCache(f)?.frontmatter || {};
           const t = slugify(String(fm.type || fm.tag || ''));
@@ -1990,7 +1985,7 @@ class HdArticleModal extends Modal {
     editRow.createEl('label', { text: 'Edit existing article' });
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new article' });
-    this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + '/')).sort((a, b) => b.stat.mtime - a.stat.mtime)
+    (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(folder) : this.markdownFilesIn ? this.markdownFilesIn(folder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(folder+'/'))).sort((a, b) => b.stat.mtime - a.stat.mtime)
       .forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
@@ -2109,7 +2104,7 @@ class HdToolModal extends Modal {
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new tool' });
     const tFolder = String(this.plugin.settings.toolsFolder || 'Tools').trim();
-    this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(tFolder + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime).forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
+    (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(tFolder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(tFolder+'/'))).sort((a,b)=>b.stat.mtime-a.stat.mtime).forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
     const titleRow = form.createDiv({ cls: 'hd-form-row' });
@@ -2223,7 +2218,7 @@ class HdSkillModal extends Modal {
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new skill' });
     const sFolder = String(this.plugin.settings.skillsFolder || 'Skills').trim();
-    this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(sFolder + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime).forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
+    (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(sFolder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(sFolder+'/'))).sort((a,b)=>b.stat.mtime-a.stat.mtime).forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
     const titleRow = form.createDiv({ cls: 'hd-form-row' });
@@ -2356,7 +2351,7 @@ class HdMemoryModal extends Modal {
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new memory' });
     const mFolder = String(this.plugin.settings.memoriesFolder || 'Memories').trim();
-    this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(mFolder + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime).forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
+    (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(mFolder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(mFolder+'/'))).sort((a,b)=>b.stat.mtime-a.stat.mtime).forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
     const titleRow = form.createDiv({ cls: 'hd-form-row' });
@@ -2478,7 +2473,7 @@ class HdPromptModal extends Modal {
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new prompt' });
     const pFolder = String(this.plugin.settings.promptsFolder || 'Prompts').trim();
-    const pFiles = this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(pFolder + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime);
+    const pFiles = (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(pFolder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(pFolder+'/'))).sort((a,b)=>b.stat.mtime-a.stat.mtime);
     pFiles.forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
@@ -2501,7 +2496,7 @@ class HdPromptModal extends Modal {
       const sel = row.createEl('select', { cls: 'hd-input dropdown' });
       sel.createEl('option', { value: '', text: placeholder });
       const folder = String(this.plugin.settings[folderKey] || def || '').trim();
-      const files = folder ? this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0, 100) : [];
+      const files = folder ? (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(folder) : this.markdownFilesIn ? this.markdownFilesIn(folder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(folder+'/'))).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0, 100) : [];
       files.forEach((f) => sel.createEl('option', { value: f.path, text: f.basename }));
       return sel;
     };
@@ -2599,7 +2594,7 @@ class HdBriefingModal extends Modal {
     editRow.createEl('label', { text: 'Edit existing briefing' });
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new briefing' });
-    this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(folder + '/')).sort((a, b) => b.stat.mtime - a.stat.mtime)
+    (this.plugin?.markdownFilesIn ? this.plugin.markdownFilesIn(folder) : this.markdownFilesIn ? this.markdownFilesIn(folder) : this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(folder+'/'))).sort((a, b) => b.stat.mtime - a.stat.mtime)
       .forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
@@ -2727,7 +2722,7 @@ class HdProjectModal extends Modal {
     editRow.createEl('label', { text: 'Edit existing project' });
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
     editPick.createEl('option', { value: '', text: 'Create new project' });
-    this.app.vault.getMarkdownFiles().filter((f) => f.path.startsWith(projFolder + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime)
+    (this.plugin?.markdownFilesIn?this.plugin.markdownFilesIn(projFolder):this.markdownFilesIn?this.markdownFilesIn(projFolder):this.app.vault.getMarkdownFiles().filter((f)=>f.path.startsWith(projFolder+'/'))).sort((a,b)=>b.stat.mtime-a.stat.mtime)
       .forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
 
@@ -2905,8 +2900,7 @@ class HdTodoModal extends Modal {
     const attachPick = attachRow.createEl('select', { cls: 'hd-input dropdown' });
     attachPick.createEl('option', { value: '', text: 'Select a To Do note…' });
     const tf = String(this.plugin.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '');
-    this.app.vault.getMarkdownFiles()
-      .filter((f) => !tf || f.path.startsWith(tf + '/'))
+    (this.plugin.markdownFilesIn ? this.plugin.markdownFilesIn(tf) : this.app.vault.getMarkdownFiles().filter((f)=>!tf||f.path.startsWith(tf+'/')))
       .sort((a, b) => b.stat.mtime - a.stat.mtime)
       .slice(0, 200)
       .forEach((f) => attachPick.createEl('option', { value: f.path, text: f.path }));
@@ -5019,6 +5013,18 @@ class HermesDashboardPlugin extends Plugin {
   }
 
   /** Resolve one entity note: exact path=, or the only folder match for query= (optionally tag-filtered). */
+  /** Markdown files in a folder (or all, when folder is empty/omitted). Scoped to avoid full-vault enumeration where possible. */
+  markdownFilesIn(folder) {
+    const f = String(folder || '').trim().replace(/^\/+|\/+$/g, '');
+    if (!f) return this.app.vault.getMarkdownFiles();
+    const root = this.app.vault.getAbstractFileByPath(f);
+    if (!(root instanceof TFolder)) return this.app.vault.getMarkdownFiles().filter((x) => x.path.startsWith(f + '/'));
+    const out = [];
+    const walk = (dir) => { for (const c of dir.children || []) { if (c instanceof TFolder) walk(c); else if (c instanceof TFile && c.extension === 'md') out.push(c); } };
+    walk(root);
+    return out;
+  }
+
   async findEntityNote(params, folder, tag) {
     const p = params || {};
     const path = this.pickParam(p, ['path', 'file', 'note']);
@@ -5032,8 +5038,7 @@ class HermesDashboardPlugin extends Plugin {
     const q = this.pickParam(p, ['query', 'q', 'match', 'search', 'title', 'name', 'subject']).toLowerCase();
     const wanted = tag ? slugify(tag) : '';
     const compatibleTag = (a, b) => a === b || (['movie', 'to-watch'].includes(a) && ['movie', 'to-watch'].includes(b));
-    const files = this.app.vault.getMarkdownFiles()
-      .filter((f) => !folder || f.path.startsWith(folder + '/'));
+    const files = this.markdownFilesIn(folder);
     let pool = files;
     if (wanted) {
       const matched = [];
@@ -5558,8 +5563,8 @@ class HermesDashboardPlugin extends Plugin {
     const tasks = data?.tasks || data?.tasksAll || [...(data?.todayTasks || []), ...(data?.dueTasks || [])];
     const meetings = data?.meetings || [];
     const unread = (data?.inbox || []).filter((i) => !i.read);
-    const reflections = (this.app.vault.getMarkdownFiles() || []).filter((f) => String(f.path || '').startsWith(String(this.settings.reflectionsFolder || 'Reflections').replace(/^\/+|\/+$/g, '') + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,3);
-    const projects = (this.app.vault.getMarkdownFiles() || []).filter((f) => String(f.path || '').startsWith(String(this.settings.projectsFolder || 'Projects').replace(/^\/+|\/+$/g, '') + '/')).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,5);
+    const reflections = (this.markdownFilesIn(this.settings.reflectionsFolder || 'Reflections')).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,3);
+    const projects = (this.markdownFilesIn(this.settings.projectsFolder || 'Projects')).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,5);
 
     const lines = [
       '---',
