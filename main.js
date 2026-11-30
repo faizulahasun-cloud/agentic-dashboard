@@ -39,6 +39,8 @@ const DEFAULT_SETTINGS = {
   promptsFolder: 'Prompts',
   projectsFolder: 'Projects',
   tablesFolder: '',
+  chatFolder: 'Chat',
+  chatParticipants: [],
   videoPath: '',
   posterPath: '',
   posterPhonePath: '',
@@ -49,6 +51,7 @@ const DEFAULT_SETTINGS = {
   weatherEnabled: false,
   weatherCity: '',
   weatherUnits: 'metric',
+  timeFormat: '24h',
 };
 
 // Quick captures (Inbox) — thought/idea only.
@@ -168,6 +171,7 @@ const TYPE_REGISTRY = {
   project:    { slug: 'project',    label: 'Project',    kind: 'project', folderKey: 'projectsFolder',    defaultFolder: 'Projects',       dailySection: null,                statusEnum: ['planning', 'active', 'on-hold', 'completed', 'archived'] },
   table:      { slug: 'table',      label: 'Table',      kind: 'tool',    folderKey: 'tablesFolder',      defaultFolder: '',               dailySection: null,                statusEnum: ['active', 'archived'] },
   todo:       { slug: 'todo',       label: 'To Do',      kind: 'todo',    folderKey: 'todosFolder',       defaultFolder: 'To Do',          dailySection: '## To Do',          statusEnum: ['open', 'done'] },
+  chat:       { slug: 'chat',       label: 'Chat',       kind: 'chat',    folderKey: 'chatFolder',       defaultFolder: 'Chat',           dailySection: null,                statusEnum: [] },
   'to-watch': { slug: 'to-watch',   label: 'To watch',   kind: 'rich',    folderKey: 'moviesFolder',      defaultFolder: 'Movies',         dailySection: '## Movies',         statusEnum: ['to-watch', 'watching', 'finished'], legacy: true },
 };
 
@@ -436,6 +440,8 @@ class HermesDashboardView extends ItemView {
       tasksAll: [],     // every open due task (for the at-a-glance reveal)
       doneList: [],     // done tasks (for the at-a-glance reveal)
       modified: [],     // files modified in the last 7 days (for the reveal)
+      chatMessages: [],
+      chatPath: '',
     };
 
     const inboxFolder = app.vault.getAbstractFileByPath(s.inboxFolder);
@@ -595,6 +601,14 @@ class HermesDashboardView extends ItemView {
       }
     }
 
+    try {
+      const chat = await this.readTodayChatMessages(today);
+      data.chatMessages = chat.messages || [];
+      data.chatPath = chat.path || '';
+    } catch (e) {
+      console.error('[agentic-dashboard] chat read failed', e);
+    }
+
     return data;
   }
 
@@ -730,6 +744,9 @@ class HermesDashboardView extends ItemView {
       });
       this.chipEls.set(t.slug, chip);
     }
+    const chatChip = r2.createEl('button', { cls: 'hd-chip', text: 'Chat 📨' });
+    chatChip.addEventListener('click', () => this.plugin.openChatModal());
+    this.chipEls.set('__chat', chatChip);
 
     // Row 3 — Rich text forms
     const r3 = cap.createDiv({ cls: 'hd-chips hd-row-rich' });
@@ -826,6 +843,7 @@ class HermesDashboardView extends ItemView {
     this.renderCalendarCard(grid, data);
     this.renderStatsCard(grid, data);
     this.renderMeetingsCard(grid, data);
+    this.renderChatCard(grid, data);
     this.renderRecentCard(grid, data);
     this.renderInboxCard(grid, data);
   }
@@ -978,7 +996,7 @@ class HermesDashboardView extends ItemView {
       {
         ico: '🗓', num: `${data.meetings.length}`, lbl: 'meetings',
         reveal: () => this.showListModal('Meetings today', data.meetings.map((m) => ({
-          when: m.time ? m.time.slice(0, 5) : '—',
+          when: m.time ? this.plugin.formatTimeDisplay(m.time) : '—',
           title: m.title,
           path: m.path,
         }))),
@@ -1011,6 +1029,29 @@ class HermesDashboardView extends ItemView {
     new HdListModal(this.app, title, rows).open();
   }
 
+  renderChatCard(grid, data) {
+    const card = grid.createDiv({ cls: 'hd-card hd-chat-card' });
+    const h = card.createEl('h3', { text: 'Chat today' });
+    h.createSpan({ cls: 'hd-count', text: `${(data.chatMessages || []).length}` });
+    const list = card.createDiv({ cls: 'hd-list hd-chat-list' });
+    const msgs = (data.chatMessages || []).slice(0, 12);
+    if (!msgs.length) {
+      list.createDiv({ cls: 'hd-empty', text: 'No chat messages today' });
+    } else {
+      for (const m of msgs) {
+        const row = list.createDiv({ cls: 'hd-chat-msg' });
+        const meta = row.createDiv({ cls: 'hd-chat-meta' });
+        meta.createSpan({ cls: 'hd-chat-time', text: m.time || '' });
+        meta.createSpan({ cls: 'hd-chat-route', text: ` ${m.from} → ${m.to}` });
+        row.createDiv({ cls: 'hd-chat-text', text: m.message || '' });
+      }
+    }
+    if (data.chatPath) {
+      const open = card.createEl('a', { cls: 'hd-card-link', text: 'Open chat note' });
+      open.addEventListener('click', (e) => { e.preventDefault(); this.openPath(data.chatPath); });
+    }
+  }
+
   renderMeetingsCard(grid, data) {
     const card = grid.createDiv({ cls: 'hd-card' });
     card.createEl('h3', { text: 'Meetings today' });
@@ -1021,7 +1062,7 @@ class HermesDashboardView extends ItemView {
     }
     for (const m of data.meetings) {
       const item = list.createDiv({ cls: 'hd-item' });
-      item.createSpan({ cls: 'hd-when', text: m.time ? m.time.slice(0, 5) : '—' });
+      item.createSpan({ cls: 'hd-when', text: m.time ? this.plugin.formatTimeDisplay(m.time) : '—' });
       const open = item.createSpan({ cls: 'hd-open', text: m.title });
       open.addEventListener('click', () => this.openPath(m.path));
     }
@@ -1088,7 +1129,8 @@ class HermesDashboardView extends ItemView {
     const clockEl = this.root.querySelector('#hdClock');
     if (clockEl) {
       const n = new Date();
-      clockEl.textContent = `${pad2(n.getHours())}:${pad2(n.getMinutes())}:${pad2(n.getSeconds())}`;
+      const raw = `${pad2(n.getHours())}${pad2(n.getMinutes())}${pad2(n.getSeconds())}`;
+      clockEl.textContent = this.plugin.formatTimeDisplay(raw, { seconds: true });
     }
     const dateEl = this.root.querySelector('#hdDate');
     if (dateEl) this.writeDateLine(dateEl, ymd(new Date()));
@@ -2707,6 +2749,99 @@ class HdBriefingModal extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+class HdChatModal extends Modal {
+  constructor(app, plugin, opts = {}) {
+    super(app);
+    this.plugin = plugin;
+    this.opts = opts || {};
+  }
+
+  onOpen() {
+    this.titleEl.setText('Chat');
+    this.modalEl.addClass('hd-modal');
+    const form = this.contentEl.createDiv({ cls: 'hd-form' });
+
+    const info = form.createDiv({ cls: 'hd-form-row' });
+    info.createEl('div', { text: 'Append-only chat. New messages only; no edit. Messages are saved to today\'s chat note.', cls: 'setting-item-description' });
+
+    const regRow = form.createDiv({ cls: 'hd-form-row' });
+    regRow.createEl('label', { text: 'Register name' });
+    const regWrap = regRow.createDiv({ cls: 'hd-inputrow' });
+    const regInput = regWrap.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. username, opencode, hermes, developer' } });
+    const regBtn = regWrap.createEl('button', { text: 'Add' });
+
+    const fromRow = form.createDiv({ cls: 'hd-form-row' });
+    fromRow.createEl('label', { text: 'From' });
+    const fromSel = fromRow.createEl('select', { cls: 'hd-input dropdown' });
+
+    const toRow = form.createDiv({ cls: 'hd-form-row' });
+    toRow.createEl('label', { text: 'To' });
+    const toSel = toRow.createEl('select', { cls: 'hd-input dropdown' });
+
+    const msgRow = form.createDiv({ cls: 'hd-form-row' });
+    msgRow.createEl('label', { text: 'Message' });
+    const msg = msgRow.createEl('textarea', { cls: 'hd-input hd-textarea', attr: { rows: 4, placeholder: 'Plain message...' } });
+
+    const btnRow = form.createDiv({ cls: 'hd-form-btns' });
+    const cancel = btnRow.createEl('button', { text: 'Cancel' });
+    const send = btnRow.createEl('button', { cls: 'mod-cta', text: 'Send' });
+
+    const fillSelects = () => {
+      const participants = this.plugin.getChatParticipants();
+      const prevFrom = fromSel.value;
+      const prevTo = toSel.value;
+      fromSel.empty();
+      fromSel.createEl('option', { value: '', text: 'Select sender?' });
+      for (const p of participants) fromSel.createEl('option', { value: p, text: p });
+      toSel.empty();
+      toSel.createEl('option', { value: '', text: 'Select recipient?' });
+      toSel.createEl('option', { value: 'To all', text: 'To all (everyone except sender)' });
+      for (const p of participants) toSel.createEl('option', { value: p, text: p });
+      if (prevFrom && [...fromSel.options].some(o => o.value === prevFrom)) fromSel.value = prevFrom;
+      if (prevTo && [...toSel.options].some(o => o.value === prevTo)) toSel.value = prevTo;
+    };
+    fillSelects();
+
+    regBtn.addEventListener('click', async () => {
+      const name = String(regInput.value || '').trim();
+      if (!name) return;
+      await this.plugin.addChatParticipant(name);
+      regInput.value = '';
+      fillSelects();
+      // auto-select in From if empty, else keep
+      if (!fromSel.value) fromSel.value = this.plugin.getChatParticipants().find(x => x.toLowerCase() === name.toLowerCase()) || '';
+      new Notice(`Registered ${name}`);
+    });
+    regInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); regBtn.click(); } });
+
+    cancel.addEventListener('click', () => this.close());
+    send.addEventListener('click', async () => {
+      const from = String(fromSel.value || '').trim();
+      const to = String(toSel.value || '').trim();
+      const message = String(msg.value || '').trim();
+      if (!from) { new Notice('Select From'); fromSel.focus(); return; }
+      if (!to) { new Notice('Select To'); toSel.focus(); return; }
+      if (!message) { new Notice('Message required'); msg.focus(); return; }
+      send.disabled = true;
+      try {
+        await this.plugin.sendChatMessage({ from, to, message });
+        new Notice('Chat message sent ?');
+        this.close();
+      } catch (e) {
+        console.error('[agentic-dashboard] chat send failed', e);
+        new Notice('Agentic dashboard: could not send chat message');
+        send.disabled = false;
+      }
+    });
+
+    msg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send.click(); }
+    });
+  }
+
+  onClose() { this.contentEl.empty(); }
+}
+
 class HdProjectModal extends Modal {
   constructor(app, plugin, existingPath = null) {
     super(app); this.plugin = plugin; this.editingPath = existingPath;
@@ -3222,6 +3357,7 @@ class HermesDashboardSettingTab extends PluginSettingTab {
           { name: 'Memories folder', desc: 'Memory notes.', control: { type: 'folder', key: 'memoriesFolder', defaultValue: D.memoriesFolder } },
           { name: 'Prompts folder', desc: 'Prompt notes (plan/build/debug/one-shot/guardrails/orchestration).', control: { type: 'folder', key: 'promptsFolder', defaultValue: D.promptsFolder } },
           { name: 'Projects folder', desc: 'Project hub notes linking tasks, meetings, artifacts, and notes.', control: { type: 'folder', key: 'projectsFolder', defaultValue: D.projectsFolder } },
+          { name: 'Chat folder', desc: 'Daily chat notes (one note per day).', control: { type: 'folder', key: 'chatFolder', defaultValue: D.chatFolder } },
           { name: 'Dashboard note', desc: 'Name of your dashboard note — new daily notes link to it. Leave empty for no link.', control: { type: 'text', key: 'dashboardNote', defaultValue: D.dashboardNote } },
         ],
       },
@@ -3260,6 +3396,14 @@ class HermesDashboardSettingTab extends PluginSettingTab {
         control: { type: 'dropdown', key: 'weatherUnits', defaultValue: D.weatherUnits, options: {
           metric: 'Celsius (°C)',
           imperial: 'Fahrenheit (°F)',
+        }},
+      },
+      {
+        name: 'Clock format',
+        desc: 'Display times in 12-hour or 24-hour format on the dashboard.',
+        control: { type: 'dropdown', key: 'timeFormat', defaultValue: D.timeFormat, options: {
+          '24h': '24-hour (14:30)',
+          '12h': '12-hour (2:30 PM)',
         }},
       },
     ];
@@ -3400,6 +3544,26 @@ class HermesDashboardSettingTab extends PluginSettingTab {
       .addText((t) => t.setValue(this.plugin.settings.projectsFolder || 'Projects')
         .onChange(async (v) => { this.plugin.settings.projectsFolder = v.trim(); await this.plugin.saveSettings(); }));
 
+    new Setting(containerEl)
+      .setName('Chat folder')
+      .setDesc('Daily chat notes (one note per day).')
+      .addText((t) => t.setValue(this.plugin.settings.chatFolder || 'Chat')
+        .onChange(async (v) => { this.plugin.settings.chatFolder = v.trim(); await this.plugin.saveSettings(); }));
+
+    heading('Chat');
+    new Setting(containerEl)
+      .setName('Chat participants')
+      .setDesc('Registered names for chat From/To (one per line or comma-separated). Examples: username, opencode, hermes, claude, developer. Only registered names are selectable in chat.')
+      .addTextArea((t) => {
+        t.setValue((this.plugin.settings.chatParticipants || []).join('\n'));
+        t.inputEl.rows = 4;
+        t.inputEl.cols = 30;
+        t.onChange(async (v) => {
+          this.plugin.settings.chatParticipants = v.split(/[\n,]/).map(x => x.trim()).filter(Boolean);
+          await this.plugin.saveSettings();
+        });
+      });
+
     heading('Dashboard');
     new Setting(containerEl)
       .setName('Dashboard note')
@@ -3445,6 +3609,19 @@ class HermesDashboardSettingTab extends PluginSettingTab {
         .onChange(async (v) => { this.plugin.settings.posterPhonePath = v.trim(); await this.plugin.saveSettings(); }));
 
     heading('Weather');
+    new Setting(containerEl)
+      .setName('Clock format')
+      .setDesc('Display times in 12-hour or 24-hour format on the dashboard.')
+      .addDropdown((d) => d
+        .addOption('24h', '24-hour (14:30)')
+        .addOption('12h', '12-hour (2:30 PM)')
+        .setValue(this.plugin.settings.timeFormat || '24h')
+        .onChange(async (v) => {
+          this.plugin.settings.timeFormat = v;
+          await this.plugin.saveSettings();
+          this.plugin.refreshViews(400);
+        }));
+
     new Setting(containerEl)
       .setName('Show weather')
       .setDesc('Show live temperature beside the clock in the hero (Open-Meteo, no API key).')
@@ -3645,12 +3822,47 @@ class HermesDashboardPlugin extends Plugin {
 
   normalizeTime(v, now) {
     const t = String(v || '').trim();
-    if (/^\d{1,2}:\d{2}$/.test(t)) {
-      const [h, m] = t.split(':');
-      return `${pad2(Number(h))}${m}`;
+    const ampm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([AaPp][Mm])$/.exec(t);
+    if (ampm) {
+      let h = Number(ampm[1]);
+      const m = Number(ampm[2]);
+      const ap = ampm[4].toUpperCase();
+      if (h === 12) h = 0;
+      if (ap === 'PM') h += 12;
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return `${pad2(h)}${pad2(m)}`;
+    }
+    const hm = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t);
+    if (hm) {
+      const h = Number(hm[1]), m = Number(hm[2]);
+      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return `${pad2(h)}${pad2(m)}`;
     }
     if (/^\d{4}$/.test(t)) return t;
+    if (/^\d{6}$/.test(t)) return t.slice(0, 4);
     return `${pad2(now.getHours())}${pad2(now.getMinutes())}`;
+  }
+
+  parseTimeParts(raw) {
+    const t = String(raw || '').trim();
+    let m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(t);
+    if (m) return { h: Number(m[1]), min: Number(m[2]), sec: Number(m[3] || 0) };
+    m = /^(\d{2})(\d{2})(\d{2})?$/.exec(t);
+    if (m) return { h: Number(m[1]), min: Number(m[2]), sec: Number(m[3] || 0) };
+    return null;
+  }
+
+  formatTimeDisplay(raw, opts = {}) {
+    const p = this.parseTimeParts(raw);
+    if (!p || p.h > 23 || p.min > 59 || p.sec > 59) return String(raw || '').trim();
+    const showSeconds = !!opts.seconds;
+    const use12 = String(this.settings?.timeFormat || '24h') === '12h';
+    if (use12) {
+      const suffix = p.h >= 12 ? 'PM' : 'AM';
+      const h12 = p.h % 12 || 12;
+      const base = `${h12}:${pad2(p.min)}`;
+      return showSeconds ? `${base}:${pad2(p.sec)} ${suffix}` : `${base} ${suffix}`;
+    }
+    const base = `${pad2(p.h)}:${pad2(p.min)}`;
+    return showSeconds ? `${base}:${pad2(p.sec)}` : base;
   }
 
   agentHelp(action, usage) {
@@ -3726,6 +3938,23 @@ class HermesDashboardPlugin extends Plugin {
       this.refreshViews(400);
       const folder = file?.parent?.path || this.settings.inboxFolder || 'Inbox';
       return `Saved (${type}) to ${folder}: ${file?.path || text}`;
+    });
+
+    reg('agentic-dashboard:chat', "Send a chat message to today's chat note (append-only)", {
+      from: flag('Sender name (must be registered in chatbox)', '<name>', true),
+      to: flag('Recipient name or "To all"', '<name>', true),
+      message: flag('Plain message text', '<text>', true),
+      date: flag('Target date (YYYY-MM-DD, default today)', '<date>'),
+    }, async (f) => {
+      const from = String(f.from || '').trim();
+      const to = String(f.to || '').trim();
+      const message = String(f.message || '').trim();
+      if (!from) return 'error: from=<name> is required';
+      if (!to) return 'error: to=<name> is required';
+      if (!message) return 'error: message=<text> is required';
+      const dateStr = this.normalizeDate(f.date);
+      const res = await this.sendChatMessage({ from, to, message, dateStr });
+      return `Chat message sent: ${res.file.path}`;
     });
 
     reg('agentic-dashboard:meeting', 'Create a meeting note', {
@@ -4044,7 +4273,12 @@ class HermesDashboardPlugin extends Plugin {
       });
     };
     artifactReg('update-tool', 'tool', 'Edit a Tool note (execution record)', ['tool','device','agent','target_article'], [['instructions','Instructions / Workflow', false], ['notes','Notes', false]], ['agent','target_article']);
-    artifactReg('update-skill', 'skill', 'Edit a Skill note (reusable procedure)', ['agent','purpose','prerequisites'], [['steps','Steps', false], ['tool_choices','Tool choices', false], ['expected_output','Expected output', false], ['validation','Validation', false]], ['agent']);
+    artifactReg('update-skill', 'skill', 'Edit a Skill note (reusable procedure)',
+      ['agent'], // canonical frontmatter
+      [['agent','Agent', false], ['purpose','Purpose', false], ['prerequisites','Prerequisites', false],
+       ['steps','Steps', false], ['tool_choices','Tool choices', false],
+       ['expected_output','Expected output', false], ['validation','Validation', false]],
+      ['agent']); // keep JSON-stringified agent frontmatter
     artifactReg('update-memory', 'memory', 'Edit a Memory note (successful works record)', ['agent','when','where','skill','tool_used','article'], [['outcome','Outcome', false]], ['agent','skill','tool_used','article']);
     artifactReg('update-prompt', 'prompt', 'Edit a Prompt note', ['agent','prompt_type','article','tool','memory'], [['prompt','Prompt', false], ['usage','Usage / Notes', false]], ['agent','article','tool','memory']);
     artifactReg('update-project', 'project', 'Edit a Project note', ['phase'], [['instructions','Instructions / goal', false], ['links','Linked artifacts / notes', false]]);
@@ -4155,6 +4389,10 @@ class HermesDashboardPlugin extends Plugin {
       'search': 'find-note',
       'dashboard': 'open-dashboard',
       'home': 'open-dashboard',
+      'chat': 'chat',
+      'chat-send': 'chat',
+      'send-chat': 'chat',
+      'chatbox': 'chat',
     };
     return aliases[key] || key;
   }
@@ -4257,6 +4495,20 @@ class HermesDashboardPlugin extends Plugin {
           result = this.fileResult(file, { type: slugify(type) });
           break;
         }
+
+        case 'chat': {
+          const from = this.pickParam(params, ['from', 'sender']);
+          const to = this.pickParam(params, ['to', 'recipient']);
+          const message = this.pickParam(params, ['message', 'msg', 'text']);
+          if (!from) need('from=username (&to=opencode|To%20all &message=... &date=YYYY-MM-DD optional)');
+          if (!to) need('to=opencode|To%20all (&from=... &message=...)');
+          if (!message) need('message=Plain%20text (&from=... &to=...)');
+          const dateStr = this.normalizeDate(this.pickParam(params, ['date', 'day', 'when']));
+          const res = await this.sendChatMessage({ from, to, message, dateStr });
+          new Notice('Chat message sent');
+          result = this.fileResult(res.file, { from, to, date: res.date });
+          break;
+        }
         case 'meeting': {
           if (!title) need('title=Design review (&date=YYYY-MM-DD &time=HH:mm &agenda=… optional)');
           const file = await this.createMeeting(title, this.pickParam(params, ['time', 'start', 'starttime', 'at']), {
@@ -4353,7 +4605,7 @@ class HermesDashboardPlugin extends Plugin {
           const type = action.replace(/^update-/, '');
           const specs = {
             tool: { fmKeys: ['status','tool','device','agent','target_article'], sectionKeys: [['instructions','Instructions / Workflow', false], ['notes','Notes', false]], jsonKeys: ['agent','target_article'] },
-            skill: { fmKeys: ['status','agent','purpose','prerequisites'], sectionKeys: [['steps','Steps', false], ['tool_choices','Tool choices', false], ['expected_output','Expected output', false], ['validation','Validation', false]], jsonKeys: ['agent'] },
+            skill: { fmKeys: ['status','agent'], sectionKeys: [['agent','Agent', false], ['purpose','Purpose', false], ['prerequisites','Prerequisites', false], ['steps','Steps', false], ['tool_choices','Tool choices', false], ['expected_output','Expected output', false], ['validation','Validation', false]], jsonKeys: ['agent'] },
             memory: { fmKeys: ['status','agent','when','where','skill','tool_used','article'], sectionKeys: [['outcome','Outcome', false]], jsonKeys: ['agent','skill','tool_used','article'] },
             prompt: { fmKeys: ['status','agent','prompt_type','article','tool','memory'], sectionKeys: [['prompt','Prompt', false], ['usage','Usage / Notes', false]], jsonKeys: ['agent','article','tool','memory'] },
             project: { fmKeys: ['status','phase'], sectionKeys: [['instructions','Instructions / goal', false], ['links','Linked artifacts / notes', false]], jsonKeys: [] },
@@ -4483,7 +4735,7 @@ class HermesDashboardPlugin extends Plugin {
         }
         default:
           throw Object.assign(
-            new Error(`Unknown action "${rawAction}". Use: open-dashboard, add-task, task, todo, update-todo, table-add, daily-briefing, toggle-task, update-task, capture, inbox-toggle-read, meeting, update-meeting, update-capture, update-reflection, update-to-watch, update-book, update-movie, update-article, update-tool, update-skill, update-memory, update-prompt, update-project, new-daily, open-note, find-note`),
+            new Error(`Unknown action "${rawAction}". Use: open-dashboard, add-task, task, todo, update-todo, table-add, daily-briefing, chat, toggle-task, update-task, capture, inbox-toggle-read, meeting, update-meeting, update-capture, update-reflection, update-to-watch, update-book, update-movie, update-article, update-tool, update-skill, update-memory, update-prompt, update-project, new-daily, open-note, find-note`),
             { code: 'unknown_action' },
           );
       }
@@ -5218,7 +5470,7 @@ class HermesDashboardPlugin extends Plugin {
     if (this.settings.linkNotes) {
       const fDate = this.fmValue(raw, 'date') || ymd(new Date());
       const fTime = String(this.fmValue(raw, 'time') || '0000').replace(':', '');
-      await this.linkIntoDaily(fDate, '## Meetings', `- ${fTime.slice(0, 2)}:${fTime.slice(2, 4)} ${this.linkFor(out.basename, out.path)}`);
+      await this.linkIntoDaily(fDate, '## Meetings', `- ${this.formatTimeDisplay(fTime)} ${this.linkFor(out.basename, out.path)}`);
     }
     return out;
   }
@@ -5408,6 +5660,10 @@ class HermesDashboardPlugin extends Plugin {
     new HdTodoModal(this.app, this, opts).open();
   }
 
+  openChatModal(opts = {}) {
+    new HdChatModal(this.app, this, opts).open();
+  }
+
   /** Generic artifact update for tool/skill/memory/prompt/project notes. */
   async updateArtifactNote(params, type, spec = {}) {
     const p = params || {};
@@ -5438,10 +5694,17 @@ class HermesDashboardPlugin extends Plugin {
     for (const [key, heading, asTasks] of (spec.sectionKeys || [])) {
       if (p[key] === undefined || p[key] === null) continue;
       const v = String(p[key]).trim();
-      const lines = v ? (asTasks ? items(v).map((x) => `- [ ] ${x}`) : items(v).map((x) => `- ${x}`)) : [];
-      const out = this.replaceSectionBody(raw, heading, lines, mode);
+      const clearing = /^(none|clear|remove|-)$/i.test(v);
+      const lines = clearing ? [] : (v ? (asTasks ? items(v).map((x) => `- [ ] ${x}`) : items(v).map((x) => `- ${x}`)) : []);
+      const out = this.replaceSectionBody(raw, heading, lines, clearing ? 'replace' : mode);
       raw = out === null ? this.appendSection(raw, heading, lines) : out;
       changed = true;
+    }
+    if (type === 'skill') {
+      for (const k of ['purpose', 'prerequisites']) {
+        const next = this.removeFrontmatterKey(raw, k);
+        if (next !== raw) { raw = next; changed = true; }
+      }
     }
 
     if (p.text !== undefined && p.text !== null) {
@@ -5768,6 +6031,126 @@ class HermesDashboardPlugin extends Plugin {
     }
   }
 
+  // --- Chat (v1.9.6, standalone, append-only) ---
+  getChatFolder() {
+    return String(this.settings.chatFolder || 'Chat').trim().replace(/^\/+|\/+$/g, '') || 'Chat';
+  }
+
+  getChatParticipants() {
+    const raw = Array.isArray(this.settings.chatParticipants) ? this.settings.chatParticipants : [];
+    const out = [];
+    const seen = new Set();
+    for (const x of raw) {
+      const name = String(x || '').trim();
+      if (!name) continue;
+      const k = name.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(name);
+    }
+    return out;
+  }
+
+  async addChatParticipant(name) {
+    const n = String(name || '').trim();
+    if (!n) return this.getChatParticipants();
+    const list = this.getChatParticipants();
+    if (!list.some((x) => x.toLowerCase() === n.toLowerCase())) {
+      list.push(n);
+      this.settings.chatParticipants = list;
+      await this.saveSettings();
+    }
+    return this.getChatParticipants();
+  }
+
+  chatFilePathFor(dateStr) {
+    return `${this.getChatFolder()}/${dateStr}.md`;
+  }
+
+  chatTemplateFor(dateStr) {
+    return `---\ntype: chat\ndate: ${dateStr}\ncreated: ${new Date().toISOString()}\nupdated: ${new Date().toISOString()}\n---\n\n# Chat ${dateStr}\n\n## Messages\n`;
+  }
+
+  async ensureChatNote(dateStr) {
+    const folder = await this.ensureVaultFolder(this.getChatFolder(), 'Chat');
+    const path = `${folder}/${dateStr}.md`;
+    let f = this.app.vault.getAbstractFileByPath(path);
+    if (f instanceof TFile) return f;
+    return this.app.vault.create(path, this.chatTemplateFor(dateStr));
+  }
+
+  formatChatTime(now = new Date()) {
+    const hhmm = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    return this.formatTimeDisplay(hhmm);
+  }
+
+  normalizeChatTarget(to, from) {
+    const t = String(to || '').trim();
+    if (!t) return '';
+    if (t.toLowerCase() === 'to all' || t.toLowerCase() === 'all') return 'To all';
+    return t;
+  }
+
+  async sendChatMessage({ from, to, message, dateStr } = {}) {
+    const fromName = String(from || '').trim();
+    const toName = this.normalizeChatTarget(to, fromName);
+    const msg = String(message || '').replace(/\r?\n/g, ' ').trim();
+    if (!fromName || !toName || !msg) {
+      throw new Error('From, To, and message are required');
+    }
+    if (toName === 'To all' && !this.getChatParticipants().some((x) => x.toLowerCase() !== fromName.toLowerCase())) {
+      // allow To all even with small registry; sender excluded semantically
+    }
+    const day = String(dateStr || ymd(new Date())).slice(0, 10);
+    const file = await this.ensureChatNote(day);
+    const now = new Date();
+    const entry = `- ${this.formatChatTime(now)} | **${fromName} → ${toName}**: ${msg}`;
+    await this.app.vault.process(file, (content) => {
+      let out = String(content || '');
+      if (!/^## Messages\s*$/m.test(out)) out = out.replace(/\s*$/, '') + '\n\n## Messages\n';
+      const lines = out.split(/\r?\n/);
+      const idx = lines.findIndex((l) => /^## Messages\s*$/.test(l.trim()));
+      if (idx === -1) return out.replace(/\s*$/, '') + `\n\n## Messages\n${entry}\n`;
+      let insertAt = idx + 1;
+      while (insertAt < lines.length && lines[insertAt].trim() === '') insertAt++;
+      lines.splice(insertAt, 0, entry);
+      let next = lines.join('\n');
+      const iso = now.toISOString();
+      if (/^updated:\s*/m.test(next)) next = next.replace(/^updated:\s*.*$/m, `updated: ${iso}`);
+      else if (/^created:\s*/m.test(next)) next = next.replace(/^(created:\s*.*)$/m, `$1\nupdated: ${iso}`);
+      return next;
+    });
+    this.refreshViews(300);
+    return { file, entry, date: day };
+  }
+
+  async readTodayChatMessages(dateStr) {
+    const day = String(dateStr || ymd(new Date())).slice(0, 10);
+    const folder = this.getChatFolder();
+    const path = `${folder}/${day}.md`;
+    let file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) {
+      // case-insensitive fallback
+      const want = path.toLowerCase();
+      file = this.app.vault.getMarkdownFiles().find((f) => f.path.toLowerCase() === want) || null;
+    }
+    if (!(file instanceof TFile)) return { path, exists: false, messages: [] };
+    let raw = '';
+    try { raw = await this.app.vault.cachedRead(file); } catch { return { path: file.path, exists: true, messages: [] }; }
+    const lines = raw.split(/\r?\n/);
+    const idx = lines.findIndex((l) => /^## Messages\s*$/.test(l.trim()));
+    const messages = [];
+    if (idx !== -1) {
+      for (let i = idx + 1; i < lines.length; i++) {
+        const l = lines[i];
+        if (/^##\s+/.test(l)) break;
+        const m = l.match(/^- (\d{1,2}:\d{2}(?::\d{2})?(?:\s*[AP]M)?|\d{2}:\d{2}) \| \*\*(.+?) (?:\u2192|\?|->) (.+?)\*\*: (.*)$/);
+        if (m) messages.push({ time: m[1], from: m[2], to: m[3], message: m[4], raw: l });
+      }
+    }
+    return { path: file.path, exists: true, messages };
+  }
+
   async syncFinishedShowcaseOnModify(file) {
     if (!this.settings.linkNotes || !(file instanceof TFile) || file.extension !== 'md') return;
     const p = String(file.path || '');
@@ -5864,7 +6247,7 @@ class HermesDashboardPlugin extends Plugin {
       await this.linkIntoDaily(
         dateStr,
         '## Meetings',
-        `- ${timeStr.slice(0, 2)}:${timeStr.slice(2)} ${this.linkFor(name, path)}`,
+        `- ${this.formatTimeDisplay(timeStr)} ${this.linkFor(name, path)}`,
       );
     }
     return file;
@@ -5888,6 +6271,9 @@ class HermesDashboardPlugin extends Plugin {
     }
     if (info.slug === 'table' || type === 'table') {
       throw new Error('Table is a target-note tool; use table-add to append a table to a note.');
+    }
+    if (info.slug === 'chat' || type === 'chat') {
+      throw new Error('Chat is append-only; use agentic-dashboard:chat (from/to/message) or the dashboard Chat modal.');
     }
     const now = new Date();
     const dateStr = ymd(now);
@@ -6283,7 +6669,7 @@ class HermesDashboardPlugin extends Plugin {
     // Daily note showcase: only reflection, book, movie created/ended that day (via capture paths).
     const dailyShowcase = new Set(['reflection', 'book', 'movie', 'to-watch']);
     if (this.settings.linkNotes && dailyShowcase.has(info.slug || type)) {
-      await this.linkIntoDaily(dateStr, dailyHeading, `- ${timeStr.slice(0, 2)}:${timeStr.slice(2, 4)} ${this.linkFor(dailyLabel, path)}`);
+      await this.linkIntoDaily(dateStr, dailyHeading, `- ${this.formatTimeDisplay(timeStr)} ${this.linkFor(dailyLabel, path)}`);
     }
     return file;
   }
