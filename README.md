@@ -11,7 +11,7 @@ A local-first, agent-ready daily dashboard for [Obsidian](https://obsidian.md). 
 ## What You Can Do
 
 ### Dashboard
-- **Hero view** — animated video or poster image, live clock, date/week, and optional weather chip (Open-Meteo, no API key).
+- **Hero view** — animated video or poster image, live clock (12h/24h), date/week, and optional weather chip (Open-Meteo, no API key).
 - **At-a-glance cards** — today’s tasks, monthly calendar, vault stats, meetings, recent notes, and inbox.
 - **Fast navigation** — open daily notes, find/open notes, and jump into dashboard actions from one place.
 
@@ -63,6 +63,13 @@ A local-first, agent-ready daily dashboard for [Obsidian](https://obsidian.md). 
 - Append markdown tables to a target note (`table-add`).
 - Table is a target-note tool; it does not require a dedicated tables folder.
 
+### Chatbox
+- Send append-only chat messages from a dedicated dashboard modal (From, To, plain message).
+- Standalone chatbox registry: participant names are managed in chatbox settings/modal (not reused from Tool/Skill/Memory/Prompt agent tags).
+- Per-day chat notes under the chat folder (`Chat/YYYY-MM-DD.md`), newest entries on top.
+- `To all` sends to all registered names except sender.
+- Chat is separate from daily showcase; dashboard chat card refreshes on the existing dashboard refresh/timer.
+
 ## Mental Model
 
 | Type | Purpose | Default location | Daily showcase |
@@ -74,6 +81,7 @@ A local-first, agent-ready daily dashboard for [Obsidian](https://obsidian.md). 
 | Thought / Idea | Quick inbox capture | `Inbox` | Read/unread inbox (not daily showcase by default) |
 | Article / Tool / Skill / Memory / Prompt / Project | Workflow artifacts | Dedicated folders | Canonical artifact notes |
 | Table | Append table to target note | Target note | N/A (tool action) |
+| Chat | Append-only agent/user messages | `Chat` (per-day notes) | No (separate chat card) |
 
 ## Install
 
@@ -113,6 +121,8 @@ Settings are under **Settings → Agentic Dashboard**.
 | Memories folder | `Memories` | Memory notes |
 | Prompts folder | `Prompts` | Prompt notes |
 | Projects folder | `Projects` | Project notes |
+| Chat folder | `Chat` | Per-day chat notes |
+| Chat participants | empty | Registered chatbox names (From/To registry) |
 
 ### Dashboard / Media
 | Setting | Default | Purpose |
@@ -125,6 +135,7 @@ Settings are under **Settings → Agentic Dashboard**.
 | Auto refresh (seconds) | `60` | Refresh interval (`0` disables) |
 | Show weather | off | Weather chip |
 | Weather city / units | empty / `metric` | Open-Meteo weather config |
+| Clock format | `24h` | Hero/dashboard time display (`24h` or `12h`) |
 
 ## Agent & Automation
 
@@ -147,6 +158,7 @@ Requires Obsidian desktop with **Settings → General → Command line interface
 | `meeting` | Create meeting | `title`, `date?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?` |
 | `update-meeting` | Update meeting | `query/path`, `new-title?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?`, `mode?` |
 | `daily-briefing` | Create briefing | `cadence?`, `agent?`, `where?`, `how?`, `summary?`, `project_status?`, `reflection?`, `special_news?`, `custom_reminder?`, `focus?` |
+| `chat` | Send append-only chat message | `from`, `to`, `message`, `date?` (`To all` = all registered except sender) |
 | `capture` | Create capture/artifact | `text`, `type?`, type-specific fields |
 | `inbox-toggle-read` | Toggle thought/idea read/unread | `query?`, `path?` |
 | `update-capture` | Generic capture update | `query/path`, `type?`, fields (not for todo/task/meeting/briefing/daily/table) |
@@ -165,7 +177,7 @@ obsidian://agentic-dashboard?op=<action>&...&x-success=<encoded>&x-error=<encode
 
 Use `op=`, not `action=` (`action` is overwritten by Obsidian protocol handling). URL-encode parameter values.
 
-Common actions: `open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`.
+Common actions: `open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `chat` (`chat-send`/`send-chat`/`chatbox` aliases), `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`.
 
 #### x-callback-url
 - `x-success` receives action metadata (`action`, and when applicable `type/name/file/path/url`).
