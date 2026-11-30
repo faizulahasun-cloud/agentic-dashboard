@@ -11,7 +11,7 @@
 ## 功能概览
 
 ### 仪表盘
-- **Hero 视图** — 支持视频或封面图、实时时钟、日期/周信息，以及可选天气芯片（Open-Meteo，无需 API Key）。
+- **Hero 视图** — 支持视频或封面图、实时时钟（12h/24h）、日期/周信息，以及可选天气芯片（Open-Meteo，无需 API Key）。
 - **概览卡片** — 今日任务、月历、Vault 统计、会议、最近笔记、收件箱。
 - **快速导航** — 从仪表盘直接创建/打开每日笔记、查找笔记、执行常用动作。
 
@@ -63,6 +63,13 @@
 - 将 Markdown 表格追加到目标笔记（`table-add`）。
 - Table 是目标笔记工具，不需要独立 Tables 文件夹。
 
+### Chatbox（聊天框）
+- 通过专用仪表盘弹窗发送仅追加聊天消息（From、To、纯文本消息）。
+- 独立 Chatbox 注册表：参与者名称在 chatbox 设置/弹窗中管理（不复用 Tool/Skill/Memory/Prompt 的 agent 标签）。
+- 聊天按天存储在 chat 文件夹（`Chat/YYYY-MM-DD.md`），最新消息在顶部。
+- `To all` 发送给除发送者外的所有已注册名称。
+- Chat 独立于每日展示面；仪表盘聊天卡片按现有仪表盘刷新/计时器更新。
+
 ## 心智模型
 
 | 类型 | 用途 | 默认位置 | 每日展示 |
@@ -74,6 +81,7 @@
 | Thought / Idea | 快速收件箱捕获 | `Inbox` | 收件箱 read/unread（默认不进每日展示） |
 | Article / Tool / Skill / Memory / Prompt / Project | 工作流工件 | 各自文件夹 | 规范工件笔记 |
 | Table | 向目标笔记追加表格 | 目标笔记 | N/A（工具动作） |
+| Chat | 仅追加的用户/Agent 消息 | `Chat`（按天笔记） | 否（独立聊天卡片） |
 
 ## 安装
 
@@ -113,6 +121,8 @@
 | Memories folder | `Memories` | 记忆笔记 |
 | Prompts folder | `Prompts` | Prompt 笔记 |
 | Projects folder | `Projects` | 项目笔记 |
+| Chat folder | `Chat` | 按天聊天笔记 |
+| Chat participants | 空 | Chatbox 注册名称（From/To 注册表） |
 
 ### 仪表盘 / 媒体
 | 设置 | 默认值 | 用途 |
@@ -125,6 +135,7 @@
 | Auto refresh (seconds) | `60` | 刷新间隔（`0` 禁用） |
 | Show weather | 关闭 | 天气芯片 |
 | Weather city / units | 空 / `metric` | Open-Meteo 天气配置 |
+| Clock format | `24h` | Hero/仪表盘时间显示（`24h` 或 `12h`） |
 
 ## Agent 与自动化
 
@@ -147,6 +158,7 @@ Agentic Dashboard 通过 **Obsidian CLI** 和 **URI actions** 暴露同一套核
 | `meeting` | 创建会议 | `title`, `date?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?` |
 | `update-meeting` | 更新会议 | `query/path`, `new-title?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?`, `mode?` |
 | `daily-briefing` | 创建简报 | `cadence?`, `agent?`, `where?`, `how?`, `summary?`, `project_status?`, `reflection?`, `special_news?`, `custom_reminder?`, `focus?` |
+| `chat` | 发送仅追加聊天消息 | `from`, `to`, `message`, `date?`（`To all` = 除发送者外所有已注册名称） |
 | `capture` | 创建捕获/工件 | `text`, `type?`, 类型字段 |
 | `inbox-toggle-read` | 切换 thought/idea read/unread | `query?`, `path?` |
 | `update-capture` | 通用捕获更新 | `query/path`, `type?`, 字段（不支持 todo/task/meeting/briefing/daily/table） |
@@ -165,7 +177,7 @@ obsidian://agentic-dashboard?op=<action>&...&x-success=<encoded>&x-error=<encode
 
 使用 `op=`，不要使用 `action=`（Obsidian 协议处理会覆盖 `action`）。参数值需 URL 编码。
 
-常用 action：`open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`。
+常用 action：`open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `chat`（`chat-send`/`send-chat`/`chatbox` 别名）, `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`。
 
 #### x-callback-url
 - `x-success` 返回动作元数据（`action`，以及适用时的 `type/name/file/path/url`）。
