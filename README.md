@@ -159,6 +159,10 @@ Requires Obsidian desktop with **Settings → General → Command line interface
 | `update-meeting` | Update meeting | `query/path`, `new-title?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?`, `mode?` |
 | `daily-briefing` | Create briefing | `cadence?`, `agent?`, `where?`, `how?`, `summary?`, `project_status?`, `reflection?`, `special_news?`, `custom_reminder?`, `focus?` |
 | `chat` | Send append-only chat message | `from`, `to`, `message`, `date?` (`To all` = all registered except sender) |
+| `chat-add-participant` | Register a chat participant | `name` |
+| `chat-remove-participant` | Remove a chat participant | `name` |
+| `chat-list-participants` | List registered participants | — |
+| `read-note` | Read a note (read-only) | `path?`, `query?`, `date?` + `type=chat\|daily` |
 | `capture` | Create capture/artifact | `text`, `type?`, type-specific fields |
 | `inbox-toggle-read` | Toggle thought/idea read/unread | `query?`, `path?` |
 | `update-capture` | Generic capture update | `query/path`, `type?`, fields (not for todo/task/meeting/briefing/daily/table) |
@@ -177,7 +181,11 @@ obsidian://agentic-dashboard?op=<action>&...&x-success=<encoded>&x-error=<encode
 
 Use `op=`, not `action=` (`action` is overwritten by Obsidian protocol handling). URL-encode parameter values.
 
-Common actions: `open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `chat` (`chat-send`/`send-chat`/`chatbox` aliases), `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`.
+Do **not** add `vault=` to these URIs: Obsidian 1.15.x interprets it as "open that vault" and can raise a *Vault not found* dialog. Keep the target vault's window focused instead.
+
+Common actions: `open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `chat` (`chat-send`/`send-chat`/`chatbox` aliases), `chat-add-participant`, `chat-remove-participant`, `chat-list-participants`, `read-note`, `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`.
+
+`update-*` actions default to **replace**; pass `mode=append` to add to existing content.
 
 #### x-callback-url
 - `x-success` receives action metadata (`action`, and when applicable `type/name/file/path/url`).
