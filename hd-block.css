@@ -1,19 +1,19 @@
 
 /* ═══════════════════════════════════════════════════════════════════
-   ✦ HERMES DASHBOARD (cssclass: hermes-dashboard)
+   ✦ AGENTIC DASHBOARD (cssclass: agentic-dashboard)
    ═══════════════════════════════════════════════════════════════════ */
 
-.hermes-dashboard {
+.agentic-dashboard {
   --file-line-width: 1120px;
   --hd-radius: 18px;
 }
-.hermes-dashboard .inline-title { display: none; }
-.hermes-dashboard .metadata-container { display: none; }
-.hermes-dashboard .block-language-dataviewjs { margin: 0; }
-.hermes-dashboard .markdown-source-view.mod-cm6 .cm-contentContainer,
-.hermes-dashboard .markdown-preview-sizer { max-width: 1120px; margin: 0 auto; }
+.agentic-dashboard .inline-title { display: none; }
+.agentic-dashboard .metadata-container { display: none; }
+.agentic-dashboard .block-language-dataviewjs { margin: 0; }
+.agentic-dashboard .markdown-source-view.mod-cm6 .cm-contentContainer,
+.agentic-dashboard .markdown-preview-sizer { max-width: 1120px; margin: 0 auto; }
 
-.hermes-dashboard .view-content {
+.agentic-dashboard .view-content {
   background:
     linear-gradient(180deg, rgba(10, 5, 20, 0.25) 0%, rgba(10, 5, 20, 0.66) 100%),
     var(--hd-bg-image) center / cover fixed no-repeat;
@@ -476,7 +476,7 @@
 }
 
 /* ── iPhone portrait asset reference (used on mobile via below) ──── */
-.is-mobile .hermes-dashboard .view-content {
+.is-mobile .agentic-dashboard .view-content {
   background:
     linear-gradient(180deg, rgba(10, 5, 20, 0.3) 0%, rgba(10, 5, 20, 0.72) 100%),
     var(--hd-bg-image-phone) center / cover no-repeat;
@@ -484,4 +484,4 @@
 .is-mobile .hd-hero { min-height: 200px; }
 
 /* ── Live-preview niceties for the dashboard ─────────────────────── */
-.hermes-dashboard.markdown-source-view.mod-cm6 .cm-line { font-size: 15px; }
+.agentic-dashboard.markdown-source-view.mod-cm6 .cm-line { font-size: 15px; }
