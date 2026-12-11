@@ -32,6 +32,7 @@ const DEFAULT_SETTINGS = {
   reflectionsFolder: 'Reflections',
   booksFolder: 'Books',
   moviesFolder: 'Movies',
+  resourcesFolder: 'Attachments',
   articlesFolder: 'Articles',
   toolsFolder: 'Tools',
   skillsFolder: 'Skills',
@@ -41,6 +42,7 @@ const DEFAULT_SETTINGS = {
   tablesFolder: '',
   chatFolder: 'Chat',
   chatParticipants: [],
+  memoryEnvironments: ['desktop', 'mobile', 'server'],
   videoPath: '',
   posterPath: '',
   posterPhonePath: '',
@@ -227,7 +229,13 @@ const ARTIFACT_SPECS = {
   },
   project: {
     fmKeys: ['status', 'phase'],
-    sectionKeys: [['instructions', 'Instructions / goal', false, ['Instructions']], ['links', 'Linked artifacts / notes', false]],
+    sectionKeys: [
+      ['instructions', 'Instructions / goal', false, ['Instructions']],
+      ['links', 'Linked Artifacts', false, ['Linked artifacts / notes', 'Linked artifacts']],
+      ['notes', 'Notes', false],
+      ['tasks', 'Tasks', false],
+      ['table', 'Table', false],
+    ],
     jsonKeys: [],
     mirrors: [],
   },
@@ -272,6 +280,32 @@ function cleanTaskText(raw) {
   let prev;
   do { prev = t; t = t.replace(META, ''); } while (t !== prev);
   return t.replace(/\s+$/, '');
+}
+
+// Note-link values: canonical stored form is JSON array string. Backward-compat: accepts legacy JSON string, plain path, or delimited list.
+function parseLinkValues(raw) {
+  if (Array.isArray(raw)) return [...new Set(raw.map((x) => String(x || '').trim()).filter(Boolean))];
+  const s = String(raw ?? '').trim();
+  if (!s || /^(none|clear|remove|-)$/i.test(s)) return [];
+  if (s.startsWith('[')) {
+    try { const a = JSON.parse(s); return Array.isArray(a) ? [...new Set(a.map((x) => String(x || '').trim()).filter(Boolean))] : []; } catch {}
+  }
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    try { const v = JSON.parse(s); const one = String(v || '').trim(); return one ? [one] : []; } catch { const one = s.slice(1, -1).trim(); return one ? [one] : []; }
+  }
+  return [...new Set(s.split(/\r?\n|\\n|,/).map((x) => x.trim()).filter(Boolean))];
+}
+function serializeLinkValues(arr) {
+  return JSON.stringify(parseLinkValues(arr));
+}
+function formatLinkValues(raw) {
+  return parseLinkValues(raw).map((p) => {
+    const s = String(p || '').trim();
+    if (!s) return '';
+    if (/^\[\[.*\]\]$/.test(s) || /^\[[^\]]+\]\([^)]+\)$/.test(s)) return s;
+    const base = s.split('/').pop()?.replace(/\.md$/i, '') || s;
+    return `[[${base}]]`;
+  }).filter(Boolean).join(', ');
 }
 
 function dueDateOf(lineText) {
@@ -1321,50 +1355,22 @@ class HdMeetingModal extends Modal {
     const actions = actionsArea.input, actionsRow = actionsArea.row;
 
     // To Do attach picker (inventory) - useful for new meeting planning
-    const todoRow = form.createDiv({ cls: 'hd-form-row' });
-    todoRow.createEl('label', { text: 'To Do (attach from inventory)' });
-    const todoHelp = todoRow.createDiv({ cls: 'setting-item-description' });
-    todoHelp.setText('What we\u2019ll do during/for this meeting. Select existing To Do notes from To Do folder.');
-    const todoPickWrap = todoRow.createDiv({ cls: 'hd-inline-fields' });
-    const todoPick = todoPickWrap.createEl('select', { cls: 'hd-input dropdown' });
-    const todoAddBtn = todoPickWrap.createEl('button', { text: 'Attach' });
-    const todoNewBtn = todoPickWrap.createEl('button', { text: 'New To Do' });
-    const todoList = todoRow.createDiv();
-    const selectedTodos = new Set();
-    const refreshTodoPicker = () => {
-      todoPick.empty();
-      todoPick.createEl('option', { value: '', text: 'Select existing To Do\u2026' });
-      const tf = String(this.plugin.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '');
-      this.plugin.markdownFilesIn(tf)
-        .sort((a, b) => b.stat.mtime - a.stat.mtime)
-        .slice(0, 200)
-        .forEach((f) => {
-          if (selectedTodos.has(f.path)) return;
-          todoPick.createEl('option', { value: f.path, text: f.basename });
-        });
-    };
-    const renderSelectedTodos = () => {
-      todoList.empty();
-      if (!selectedTodos.size) return;
-      [...selectedTodos].forEach((p) => {
-        const f = this.app.vault.getAbstractFileByPath(p);
-        const row = todoList.createDiv({ cls: 'hd-inline-fields' });
-        row.style.marginTop = '6px';
-        row.createSpan({ text: f instanceof TFile ? f.basename : p });
-        const rm = row.createEl('button', { text: 'Remove' });
-        rm.addEventListener('click', () => { selectedTodos.delete(p); renderSelectedTodos(); refreshTodoPicker(); });
-      });
-    };
-    todoAddBtn.addEventListener('click', () => {
-      const p = String(todoPick.value || '').trim();
-      if (!p) return;
-      selectedTodos.add(p);
-      renderSelectedTodos();
-      refreshTodoPicker();
+    const todoPick = this.plugin.createMultiNotePicker(form, {
+      label: 'To Do (attach from inventory)',
+      folderKey: 'todosFolder',
+      defaultFolder: 'To Do',
+      placeholder: 'Add existing To Do\u2026',
     });
-    refreshTodoPicker();
-
-    todoNewBtn.addEventListener('click', () => this.plugin.openTodoModal({ attachToPath: this.editingPath || '' }));
+    const todoHelp = todoPick.row.createDiv({ cls: 'setting-item-description' });
+    todoHelp.setText('What we\u2019ll do during/for this meeting. Select existing To Do notes from To Do folder.');
+    const todoNewBtn = todoPick.row.createEl('button', { text: 'New To Do', attr: { type: 'button' } });
+    todoNewBtn.style.marginTop = '6px';
+    todoNewBtn.addEventListener('click', () => this.plugin.openTodoModal({
+      attachToPath: this.editingPath || '',
+      onCreated: (file) => {
+        if (file?.path) todoPick.setValues([...todoPick.getValues(), file.path]);
+      },
+    }));
 
     const btnRow = form.createDiv({ cls: 'hd-form-btns' });
     const cancel = btnRow.createEl('button', { text: 'Cancel' });
@@ -1392,7 +1398,7 @@ class HdMeetingModal extends Modal {
       const n = new Date();
       time.value = `${pad2(n.getHours())}:${pad2(n.getMinutes())}`;
       agenda.value = ''; notes.value = ''; decisions.value = ''; actions.value = '';
-      selectedTodos.clear(); renderSelectedTodos(); refreshTodoPicker();
+      todoPick.clear();
       save.textContent = 'Create meeting';
       this.titleEl.setText('New meeting');
     };
@@ -1438,7 +1444,7 @@ class HdMeetingModal extends Modal {
       notesRow.style.display = old ? '' : 'none';
       decisionsRow.style.display = old ? '' : 'none';
       actionsRow.style.display = old ? '' : 'none';
-      todoRow.style.display = '';
+      todoPick.row.style.display = '';
       todoHelp.setText(old
         ? 'Attach existing To Do inventory notes to this meeting.'
         : 'What we’ll do during/for this meeting. Select existing To Do notes from To Do folder.');
@@ -1467,7 +1473,7 @@ class HdMeetingModal extends Modal {
       if (!title) { name.focus(); return; }
       if (mode.value === 'old' && !this.editingPath) { new Notice('Select an existing meeting first'); return; }
       try {
-        const attachedTodos = [...selectedTodos];
+        const attachedTodos = todoPick.getValues();
         if (mode.value === 'old' && this.editingPath) {
           await this.plugin.updateMeeting({
             path: this.editingPath,
@@ -1710,49 +1716,22 @@ class HdTaskModal extends Modal {
     syncRepeatUI();
 
     // To Do attach picker (inventory)
-    const todoRow = form.createDiv({ cls: 'hd-form-row' });
-    todoRow.createEl('label', { text: 'To Do (attach from inventory)' });
-    const todoHelp = todoRow.createDiv({ cls: 'setting-item-description' });
-    todoHelp.setText('What we’ll do for this task. Select existing To Do notes from To Do folder.');
-    const todoPickWrap = todoRow.createDiv({ cls: 'hd-inline-fields' });
-    const todoPick = todoPickWrap.createEl('select', { cls: 'hd-input dropdown' });
-    const todoAddBtn = todoPickWrap.createEl('button', { text: 'Attach' });
-    const todoNewBtn = todoPickWrap.createEl('button', { text: 'New To Do' });
-    const todoList = todoRow.createDiv();
-    const selectedTodos = new Set();
-    const refreshTodoPicker = () => {
-      todoPick.empty();
-      todoPick.createEl('option', { value: '', text: 'Select existing To Do…' });
-      const tf = String(this.plugin.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '');
-      this.plugin.markdownFilesIn(tf)
-        .sort((a, b) => b.stat.mtime - a.stat.mtime)
-        .slice(0, 200)
-        .forEach((f) => {
-          if (selectedTodos.has(f.path)) return;
-          todoPick.createEl('option', { value: f.path, text: f.basename });
-        });
-    };
-    const renderSelectedTodos = () => {
-      todoList.empty();
-      if (!selectedTodos.size) return;
-      [...selectedTodos].forEach((p) => {
-        const f = this.app.vault.getAbstractFileByPath(p);
-        const row = todoList.createDiv({ cls: 'hd-inline-fields' });
-        row.style.marginTop = '6px';
-        row.createSpan({ text: f instanceof TFile ? f.basename : p });
-        const rm = row.createEl('button', { text: 'Remove' });
-        rm.addEventListener('click', () => { selectedTodos.delete(p); renderSelectedTodos(); refreshTodoPicker(); });
-      });
-    };
-    todoAddBtn.addEventListener('click', () => {
-      const p = String(todoPick.value || '').trim();
-      if (!p) return;
-      selectedTodos.add(p);
-      renderSelectedTodos();
-      refreshTodoPicker();
+    const todoPick = this.plugin.createMultiNotePicker(form, {
+      label: 'To Do (attach from inventory)',
+      folderKey: 'todosFolder',
+      defaultFolder: 'To Do',
+      placeholder: 'Add existing To Do…',
     });
-    todoNewBtn.addEventListener('click', () => this.plugin.openTodoModal({ attachToPath: this.editingTask?.path || '' }));
-    refreshTodoPicker();
+    const todoHelp = todoPick.row.createDiv({ cls: 'setting-item-description' });
+    todoHelp.setText('What we’ll do for this task. Select existing To Do notes from To Do folder.');
+    const todoNewBtn = todoPick.row.createEl('button', { text: 'New To Do', attr: { type: 'button' } });
+    todoNewBtn.style.marginTop = '6px';
+    todoNewBtn.addEventListener('click', () => this.plugin.openTodoModal({
+      attachToPath: this.editingTask?.path || '',
+      onCreated: (file) => {
+        if (file?.path) todoPick.setValues([...todoPick.getValues(), file.path]);
+      },
+    }));
 
     const btnRow = form.createDiv({ cls: 'hd-form-btns' });
     const cancel = btnRow.createEl('button', { text: 'Cancel' });
@@ -1765,7 +1744,7 @@ class HdTaskModal extends Modal {
       date.value = ymd(new Date());
       priority.value = '';
       setRepeatRule('');
-      selectedTodos.clear(); renderSelectedTodos(); refreshTodoPicker();
+      todoPick.clear();
       save.textContent = 'Create task';
       this.titleEl.setText('New task');
     };
@@ -1863,8 +1842,9 @@ class HdTaskModal extends Modal {
           targetPath = file?.path || '';
           new Notice('Task created ✓');
         }
-        if (targetPath && selectedTodos.size) {
-          for (const p of selectedTodos) {
+        const attachedTodos = todoPick.getValues();
+        if (targetPath && attachedTodos.length) {
+          for (const p of attachedTodos) {
             const tf = this.app.vault.getAbstractFileByPath(p);
             if (tf instanceof TFile) await this.plugin.attachTodoToNote(tf, targetPath);
           }
@@ -1931,9 +1911,13 @@ class HdCaptureModal extends Modal {
     pickRow.createEl('label', { text: `Existing ${type.label.toLowerCase()}` });
     const pick = pickRow.createEl('select', { cls: 'hd-input dropdown' });
 
+    const targetFolder = String(this.plugin.settings[info.folderKey] || info.defaultFolder || 'Inbox').trim().replace(/^\/+|\/+$/g, '') || info.defaultFolder || 'Inbox';
+
     const titleRow = form.createDiv({ cls: 'hd-form-row' });
     titleRow.createEl('label', { text: 'Title' });
     const title = titleRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: type.label } });
+
+    const { subPick, refreshSubfolders } = this.plugin.buildSubfolderControls(form, targetFolder, { rootLabel: `(${targetFolder} root)` });
 
     const fields = RICH_CAPTURE_FIELDS[this.slug] || [];
     const controls = {};
@@ -1951,21 +1935,83 @@ class HdCaptureModal extends Modal {
       }
     }
 
+    // Vault file attachments (Book / Movie) — link only, any file type, no copying.
+    const allowFiles = this.slug === 'book' || this.slug === 'movie';
+    let attachUI = null;
+    if (allowFiles) {
+      const row = form.createDiv({ cls: 'hd-form-row' });
+      row.createEl('label', { text: 'Files' });
+      const wrap = row.createDiv({ cls: 'hd-attach' });
+      const top = wrap.createDiv({ cls: 'hd-attach-top' });
+      const chips = top.createDiv({ cls: 'hd-chip-list' });
+      const add = top.createEl('button', { cls: 'hd-attach-add', text: '+', attr: { type: 'button', 'aria-label': 'Add a file from the vault' } });
+      const panel = wrap.createDiv({ cls: 'hd-file-pick' });
+      panel.hide();
+      const search = panel.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'Search files…' } });
+      const list = panel.createDiv({ cls: 'hd-file-list' });
+      const linked = new Set();
+      const folderName = () => String(this.plugin.settings.resourcesFolder || 'Attachments').trim().replace(/^\/+|\/+$/g, '');
+      const renderChips = () => {
+        chips.empty();
+        if (!linked.size) { chips.createSpan({ cls: 'hd-muted', text: 'No files linked.' }); return; }
+        for (const p of linked) {
+          const chip = chips.createSpan({ cls: 'hd-chip' });
+          chip.setAttribute('title', p);
+          chip.createSpan({ text: p.split('/').pop() });
+          const rm = chip.createEl('button', { cls: 'hd-chip-x', text: '×', attr: { type: 'button', 'aria-label': 'Remove' } });
+          rm.addEventListener('click', (e) => { e.preventDefault(); linked.delete(p); renderChips(); });
+        }
+      };
+      const renderList = (q = '') => {
+        list.empty();
+        const f = folderName();
+        const files = this.plugin.filesInFolder(f).filter((x) => !q || x.path.toLowerCase().includes(q));
+        if (!files.length) {
+          list.createDiv({ cls: 'hd-file-empty', text: f ? `No files in ${f}` : 'Set a resources folder in settings' });
+          return;
+        }
+        for (const file of files) {
+          const rel = f && file.path.startsWith(f + '/') ? file.path.slice(f.length + 1) : file.path;
+          const item = list.createDiv({ cls: 'hd-file-item' });
+          item.createSpan({ cls: 'hd-file-name', text: file.basename });
+          if (rel !== file.basename) item.createSpan({ cls: 'hd-file-dir', text: rel.split('/').slice(0, -1).join('/') });
+          item.addEventListener('click', () => { linked.add(file.path); renderChips(); panel.hide(); search.value = ''; });
+        }
+      };
+      add.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (panel.isShown && panel.isShown()) { panel.hide(); return; }
+        panel.show();
+        search.value = '';
+        renderList('');
+        search.focus();
+      });
+      search.addEventListener('input', () => renderList(search.value.trim().toLowerCase()));
+      attachUI = {
+        clear: () => { linked.clear(); renderChips(); panel.hide(); },
+        set: (links) => { linked.clear(); for (const l of links || []) linked.add(l); renderChips(); },
+        get: () => [...linked],
+      };
+      renderChips();
+    }
+    const attachLinkText = () => (attachUI ? attachUI.get().map((p) => `[[${p}]]`) : []);
+
     const btnRow = form.createDiv({ cls: 'hd-form-btns' });
     const cancel = btnRow.createEl('button', { text: 'Cancel' });
     const save = btnRow.createEl('button', { cls: 'mod-cta' });
 
-    const targetFolder = String(this.plugin.settings[info.folderKey] || info.defaultFolder || 'Inbox').trim().replace(/^\/+|\/+$/g, '') || info.defaultFolder || 'Inbox';
     const setNewMode = () => {
       this.editingPath = '';
       this.titleEl.setText(`New ${type.label}`);
       save.textContent = `Save to ${targetFolder}`;
       title.value = '';
+      refreshSubfolders('');
       for (const f of fields) {
         const el = controls[f.key]; if (!el) continue;
         if (f.kind === 'select') el.value = f.options[0] || '';
         else el.value = '';
       }
+      if (attachUI) attachUI.clear();
     };
     const readSection = (raw, heading) => {
       const lines = String(raw || '').split(/\r?\n/);
@@ -1986,6 +2032,7 @@ class HdCaptureModal extends Modal {
       if (!(f instanceof TFile)) return;
       const raw = await this.app.vault.read(f);
       const fm = this.app.metadataCache.getFileCache(f)?.frontmatter || {};
+      if (attachUI) attachUI.set(this.plugin.readAttachmentLinks(raw));
       const heading = (raw.split(/\r?\n/).find((l) => /^#\s+/.test(l)) || '').replace(/^#\s+/, '').trim();
       title.value = heading || f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
       for (const field of fields) {
@@ -1999,6 +2046,9 @@ class HdCaptureModal extends Modal {
         else el.value = String(fm[field.key] || '');
       }
       this.editingPath = f.path;
+      const parent = (f.parent?.path || targetFolder).replace(/\\/g,'/');
+      const rel = parent === targetFolder ? '' : (parent.startsWith(targetFolder + '/') ? parent.slice(targetFolder.length + 1) : '');
+      refreshSubfolders(rel);
       this.titleEl.setText(`Edit ${type.label}`);
       save.textContent = `Update ${type.label}`;
     };
@@ -2037,11 +2087,20 @@ class HdCaptureModal extends Modal {
         }
         if (mode.value === 'edit') {
           if (!this.editingPath) { new Notice(`Select a ${type.label.toLowerCase()} to edit`); return; }
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath);
+          if (!(f instanceof TFile)) throw new Error('File not found');
+          const destFolder = subPick.value ? `${targetFolder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : targetFolder;
+          if ((f.parent?.path || '') !== destFolder) {
+            f = await this.plugin.moveNoteToFolder(f, destFolder);
+            this.editingPath = f.path;
+          }
           await this.plugin.updateCapture({ path: this.editingPath, text: value, ...values }, this.slug);
+          if (allowFiles) await this.plugin.setNoteAttachments(this.editingPath, attachLinkText());
           new Notice(`${type.label} updated ✓`);
         } else {
-          await this.plugin.captureToInbox(this.slug, value, values);
-          new Notice(`Saved to ${targetFolder} ✓`);
+          const file = await this.plugin.captureToInbox(this.slug, value, { ...values, subfolder: String(subPick.value || '').trim() });
+          if (allowFiles) await this.plugin.setNoteAttachments(file, attachLinkText());
+          new Notice(`Saved ✓`);
         }
         this.close();
         this.plugin.refreshViews(400);
@@ -2086,6 +2145,8 @@ class HdArticleModal extends Modal {
     if (this.editingPath) editPick.value = this.editingPath;
 
     const titleRow = form.createDiv({ cls: 'hd-form-row' });
+
+    const { subPick, refreshSubfolders } = this.plugin.buildSubfolderControls(form, folder, { rootLabel: `(${folder} root)` });
     titleRow.createEl('label', { text: 'Title' });
     const title = titleRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'Article title…' } });
 
@@ -2097,6 +2158,14 @@ class HdArticleModal extends Modal {
     const srcRow = form.createDiv({ cls: 'hd-form-row' });
     srcRow.createEl('label', { text: 'Source URL / Path' });
     const source = srcRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'https://... or file path' } });
+
+    const toolPick = this.plugin.createMultiNotePicker(form, { label: 'Tool notes (required, at least one)', folderKey: 'toolsFolder', defaultFolder: 'Tools', placeholder: 'Add tool note…', required: true });
+
+    const deviceRow = form.createDiv({ cls: 'hd-form-row' });
+    deviceRow.createEl('label', { text: 'Device (required)' });
+    const device = deviceRow.createEl('select', { cls: 'hd-input dropdown' });
+    device.createEl('option', { value: '', text: 'Select device (required)' });
+    ['desktop', 'mobile', 'iphone', 'ipad', 'server', 'other'].forEach((d) => device.createEl('option', { value: d, text: d }));
 
     const contentRow = form.createDiv({ cls: 'hd-form-row' });
     contentRow.createEl('label', { text: 'Content / Transcript' });
@@ -2114,19 +2183,24 @@ class HdArticleModal extends Modal {
     hint.setText('Article = canonical output. Use Tool for execution workflow; Skill for how-to; Memory for proven successful runs.');
 
     const fmGet = (fm, k) => { const m = String(fm || '').match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v = m[1].trim(); if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) try { v = JSON.parse(v); } catch { v = v.slice(1, -1); } return String(v || '').trim(); };
-    const sec = (raw, h) => { const m = String(raw || '').match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)', 'm')); return m ? m[1].trim() : ''; };
+    const sec = (raw, h) => { const m = String(raw || '').match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
     const loadArticle = async (path) => {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Article' : 'Article (Output)');
       save.textContent = this.editingPath ? 'Update Article' : 'Save Article';
-      if (!path) { title.value = ''; sourceType.value = 'web'; source.value = ''; content.value = ''; summary.value = ''; tags.value = ''; return; }
+      if (!path) { title.value = ''; sourceType.value = 'web'; source.value = ''; toolPick.clear(); device.value = ''; content.value = ''; summary.value = ''; tags.value = ''; refreshSubfolders(''); return; }
       const f = this.app.vault.getAbstractFileByPath(path);
       if (!(f instanceof TFile)) return;
+      const parent = (f.parent?.path || folder).replace(/\\/g,'/');
+      refreshSubfolders(parent === folder ? '' : (parent.startsWith(folder + '/') ? parent.slice(folder.length + 1) : ''));
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
+      const rawFm = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); return m ? m[1].trim() : ''; };
       title.value = f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
       sourceType.value = fmGet(fm, 'source_type') || 'web';
       source.value = fmGet(fm, 'source');
+      toolPick.setValues(rawFm('tool'));
+      device.value = fmGet(fm, 'device') || '';
       content.value = sec(raw, 'Content / Transcript');
       summary.value = fmGet(fm, 'summary') || sec(raw, 'Agent Summary').replace(/^- Summary:\s*/m, '').split('\n')[0].trim();
       const tagsM = fm.match(/^context_tags:\s*\[(.*)\]\s*$/m);
@@ -2140,40 +2214,50 @@ class HdArticleModal extends Modal {
     cancel.addEventListener('click', () => this.close());
     save.addEventListener('click', async () => {
       const v = title.value.trim();
+      const toolVals = toolPick.getValues();
+      const deviceVal = device.value.trim();
       if (!v) { title.focus(); return; }
+      if (!toolVals.length) { new Notice('Tool is required (select at least one Tool note)'); return; }
+      if (!deviceVal) { new Notice('Device is required'); device.focus(); return; }
       try {
         if (this.editingPath) {
-          const f = this.app.vault.getAbstractFileByPath(this.editingPath);
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath);
           if (!(f instanceof TFile)) throw new Error('Article file not found');
+          const destFolder = subPick.value ? `${folder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : folder;
+          if ((f.parent?.path || '') !== destFolder) {
+            f = await this.plugin.moveNoteToFolder(f, destFolder);
+            this.editingPath = f.path;
+          }
           const raw = await this.app.vault.read(f);
           const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
           const iso = new Date().toISOString();
           const get = (k) => fmGet(fm, k);
           const contextTags = tags.value.split(',').map((s) => s.trim()).filter(Boolean);
           const next = [
-            '---', 'type: article', `status: ${get('status') || 'captured'}`, `tool: ${get('tool') || 'other'}`, `device: ${get('device') || 'desktop'}`, `source_type: ${sourceType.value}`,
+            '---', 'type: article', `status: ${get('status') || 'captured'}`, `tool: ${serializeLinkValues(toolVals)}`, `device: ${JSON.stringify(deviceVal)}`, `source_type: ${sourceType.value}`,
             `created: ${get('created') || iso}`, `updated: ${iso}`, `date: ${get('date') || ymd(new Date())}`, `time: ${get('time') || ''}`,
             `source: ${JSON.stringify(source.value.trim())}`, `transcript_source: ${JSON.stringify(get('transcript_source'))}`, `summary: ${JSON.stringify(summary.value.trim())}`,
             `context_tags: [${contextTags.map((t) => JSON.stringify(String(t))).join(', ')}]`, 'tags: [article]', '---', '',
-            `# ${v}`, '', '## Source', `- Source type: ${sourceType.value}`, `- URL/Path: ${source.value.trim()}`, `- Tool: ${get('tool') || 'other'}`, `- Device: ${get('device') || 'desktop'}`, '',
+            `# ${v}`, '', '## Source', `- Source type: ${sourceType.value}`, `- URL/Path: ${source.value.trim()}`, `- Tool: ${formatLinkValues(toolVals)}`, `- Device: ${deviceVal}`, '',
             '## Instructions / Workflow', sec(raw, 'Instructions / Workflow'), '',
             '## Content / Transcript', content.value.trim(), '',
             '## Agent Summary', `- Summary: ${summary.value.trim()}`, `- Context tags: ${contextTags.join(', ')}`, '- Key points:', '', sec(raw, 'Agent Summary').split('\n').filter((l) => /^-\s+/.test(l) && !/^- Summary:|^- Context tags:|^- Key points:/.test(l)).join('\n'), ''
           ].join('\n').replace(/\n{3,}/g, '\n\n');
           await this.app.vault.modify(f, next);
-          new Notice('Article updated ✓');
+          new Notice('Article updated \u2713');
         } else {
           await this.plugin.captureToInbox('article', v, {
-            source_type: sourceType.value, source: source.value.trim(), content: content.value.trim(), summary: summary.value.trim(),
+            source_type: sourceType.value, source: source.value.trim(), tool: toolVals, device: deviceVal, content: content.value.trim(), summary: summary.value.trim(),
             context_tags: tags.value.split(',').map((s) => s.trim()).filter(Boolean),
+            subfolder: String(subPick.value || '').trim(),
           });
-          new Notice('Article saved ✓');
+          new Notice('Article saved \u2713');
         }
         this.close();
         this.plugin.refreshViews(400);
       } catch (e) {
         console.error('[agentic-dashboard] article save failed', e);
-        new Notice('Agentic dashboard: could not save article');
+        new Notice(`Agentic dashboard: ${e.message || 'could not save article'}`);
       }
     });
     if (this.editingPath) loadArticle(this.editingPath).catch(console.error);
@@ -2207,6 +2291,8 @@ class HdToolModal extends Modal {
     titleRow.createEl('label', { text: 'Tool run / name' });
     const title = titleRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. YouTube transcript via ytdlp' } });
 
+    const { subPick, refreshSubfolders } = this.plugin.buildSubfolderControls(form, tFolder, { rootLabel: `(${tFolder} root)` });
+
     const toolRow = form.createDiv({ cls: 'hd-form-row' });
     toolRow.createEl('label', { text: 'Tool / workflow' });
     const tool = toolRow.createEl('select', { cls: 'hd-input dropdown' });
@@ -2218,21 +2304,12 @@ class HdToolModal extends Modal {
     ['desktop', 'mobile', 'iphone', 'ipad', 'server', 'other'].forEach((d) => device.createEl('option', { value: d, text: d }));
 
     const agentRow = form.createDiv({ cls: 'hd-form-row' });
-    agentRow.createEl('label', { text: 'Agent name (required)' });
-    const agent = agentRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. Hermes, Codex, ResearchAgent' } });
+    agentRow.createEl('label', { text: 'Agent (required)' });
+    const agent = agentRow.createEl('select', { cls: 'hd-input dropdown' });
+    agent.createEl('option', { value: '', text: 'Select agent (required)' });
+    this.plugin.getChatParticipants().forEach((name) => agent.createEl('option', { value: name, text: name }));
 
-    const mkPick = (label, folderKey, def, placeholder) => {
-      const row = form.createDiv({ cls: 'hd-form-row' });
-      row.createEl('label', { text: label });
-      const sel = row.createEl('select', { cls: 'hd-input dropdown' });
-      sel.createEl('option', { value: '', text: placeholder });
-      const folder = String(this.plugin.settings[folderKey] || def || '').trim();
-      const files = folder ? this.plugin.markdownFilesIn(folder).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,200) : [];
-      files.forEach((f) => sel.createEl('option', { value: f.path, text: f.basename }));
-      return sel;
-    };
-    const promptPick = mkPick('Prompt note (optional)', 'promptsFolder', 'Prompts', 'Select prompt note');
-    const articlePick = mkPick('Article note (optional)', 'articlesFolder', 'Articles', 'Select article note');
+    const promptPick = this.plugin.createMultiNotePicker(form, { label: 'Prompt note links (optional)', folderKey: 'promptsFolder', defaultFolder: 'Prompts', placeholder: 'Add prompt note…' });
 
     const instRow = form.createDiv({ cls: 'hd-form-row' });
     instRow.createEl('label', { text: 'Instructions / Workflow' });
@@ -2245,20 +2322,25 @@ class HdToolModal extends Modal {
     const hint = form.createDiv({ cls: 'hd-form-hint' });
     hint.setText('Tool = execution mechanism (env/device/agent dependent). Link to Article output; guide by Skill; record proven runs in Memory.');
 
+    let existingArticle = '';
     const loadTool = async (path) => {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Tool' : 'Tool (Execution)');
       save.setText(this.editingPath ? 'Update Tool' : 'Save Tool');
-      if (!path) { title.value=''; agent.value=''; promptPick.value=''; articlePick.value=''; instructions.value=''; notes.value=''; return; }
+      if (!path) { title.value=''; agent.value=''; promptPick.clear(); existingArticle=''; instructions.value=''; notes.value=''; refreshSubfolders(''); return; }
       const f = this.app.vault.getAbstractFileByPath(path);
       if (!(f instanceof TFile)) return;
+      const parent = (f.parent?.path || tFolder).replace(/\\/g,'/');
+      refreshSubfolders(parent === tFolder ? '' : (parent.startsWith(tFolder + '/') ? parent.slice(tFolder.length + 1) : ''));
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
-      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)', 'm')); return m ? m[1].trim() : ''; };
+      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) { try { v = JSON.parse(v); } catch { v = v.slice(1,-1); } } return String(v ?? '').trim(); };
+      const rawFm = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); return m ? m[1].trim() : ''; };
+      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
       title.value = f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
-      tool.value = get('tool') || 'other'; device.value = get('device') || 'desktop'; agent.value = get('agent') || '';
-      promptPick.value = get('prompt') || ''; articlePick.value = get('article') || get('target_article') || '';
+      const ensureOpt = (sel, val) => { const vv = String(val || '').trim(); if (!vv) return; if (![...sel.options].some((o) => o.value === vv)) sel.createEl('option', { value: vv, text: vv }); sel.value = vv; };
+      tool.value = get('tool') || 'other'; device.value = get('device') || 'desktop'; agent.value = ''; ensureOpt(agent, get('agent'));
+      promptPick.setValues(rawFm('prompt')); existingArticle = get('article') || get('target_article') || '';
       instructions.value = sec('Instructions / Workflow'); notes.value = sec('Notes');
     };
     editPick.addEventListener('change', () => loadTool(editPick.value));
@@ -2269,33 +2351,39 @@ class HdToolModal extends Modal {
     save.addEventListener('click', async () => {
       const v = title.value.trim();
       const agentVal = agent.value.trim();
-      const promptVal = promptPick.value.trim();
-      const articleVal = articlePick.value.trim();
+      const promptVals = promptPick.getValues();
+      const articleVal = String(existingArticle || '').trim();
       if (!v) { title.focus(); return; }
       if (!agentVal) { new Notice('Agent name is required'); agent.focus(); return; }
       try {
         if (this.editingPath) {
-          const f = this.app.vault.getAbstractFileByPath(this.editingPath);
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath);
           if (!(f instanceof TFile)) throw new Error('Tool file not found');
+          const destFolder = subPick.value ? `${tFolder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : tFolder;
+          if ((f.parent?.path || '') !== destFolder) {
+            f = await this.plugin.moveNoteToFolder(f, destFolder);
+            this.editingPath = f.path;
+          }
           const raw = await this.app.vault.read(f);
           const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
+          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let vv=m[1].trim(); if ((vv.startsWith('"')&&vv.endsWith('"'))||(vv.startsWith("'")&&vv.endsWith("'"))) { try { vv = JSON.parse(vv); } catch { vv = vv.slice(1,-1); } } return String(vv ?? '').trim(); };
           const iso = new Date().toISOString();
           const status = get('status') || 'draft';
           const next = [
-            '---', 'type: tool', `status: ${status}`, `tool: ${tool.value}`, `device: ${device.value}`, `agent: ${JSON.stringify(agentVal)}`, `prompt: ${JSON.stringify(promptVal)}`, `article: ${JSON.stringify(articleVal)}`, `target_article: ${JSON.stringify(articleVal)}`,
+            '---', 'type: tool', `status: ${status}`, `tool: ${tool.value}`, `device: ${device.value}`, `agent: ${JSON.stringify(agentVal)}`, `prompt: ${serializeLinkValues(promptVals)}`, `article: ${JSON.stringify(articleVal)}`, `target_article: ${JSON.stringify(articleVal)}`,
             `created: ${get('created') || iso}`, `updated: ${iso}`, `date: ${get('date') || ymd(new Date())}`, `time: ${get('time') || ''}`, 'tags: [tool]', '---', '',
-            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Prompt: ${promptVal}`, `- Article: ${articleVal}`, '',
+            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Prompt: ${formatLinkValues(promptVals)}`, `- Article: ${articleVal}`, '',
             '## Execution', `- Tool: ${tool.value}`, `- Device: ${device.value}`, `- Status: ${status}`, '',
             '## Instructions / Workflow', instructions.value.trim(), '', '## Notes', notes.value.trim(), ''
           ].join('\n');
           await this.app.vault.modify(f, next);
-          new Notice('Tool updated ✓');
+          new Notice('Tool updated \u2713');
         } else {
           await this.plugin.captureToInbox('tool', v, {
-            tool: tool.value, device: device.value, agent: agentVal, prompt: promptVal, article: articleVal, target_article: articleVal, instructions: instructions.value.trim(), notes: notes.value.trim(), status: 'draft',
+            tool: tool.value, device: device.value, agent: agentVal, prompt: promptVals, article: articleVal, target_article: articleVal, instructions: instructions.value.trim(), notes: notes.value.trim(), status: 'draft',
+            subfolder: String(subPick.value || '').trim(),
           });
-          new Notice('Tool saved ✓');
+          new Notice('Tool saved \u2713');
         }
         this.close();
         this.plugin.refreshViews(400);
@@ -2335,6 +2423,8 @@ class HdSkillModal extends Modal {
     titleRow.createEl('label', { text: 'Skill name' });
     const title = titleRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. YouTube transcript to article' } });
 
+    const { subPick, refreshSubfolders } = this.plugin.buildSubfolderControls(form, sFolder, { rootLabel: `(${sFolder} root)` });
+
     const purposeRow = form.createDiv({ cls: 'hd-form-row' });
     purposeRow.createEl('label', { text: 'Purpose / When to use' });
     const purpose = purposeRow.createEl('textarea', { cls: 'hd-input hd-textarea', attr: { rows: 2, placeholder: 'When to use this skill…' } });
@@ -2368,38 +2458,16 @@ class HdSkillModal extends Modal {
     });
 
     const agentRow = form.createDiv({ cls: 'hd-form-row' });
+    agentRow.createEl('label', { text: 'Agent (required)' });
+    const agent = agentRow.createEl('select', { cls: 'hd-input dropdown' });
+    agent.createEl('option', { value: '', text: 'Select agent (required)' });
+    this.plugin.getChatParticipants().forEach((name) => agent.createEl('option', { value: name, text: name }));
 
-    agentRow.createEl('label', { text: 'Agent name (required)' });
-
-    const agent = agentRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. Hermes, Codex, ResearchAgent' } });
 
 
-
-    const mkPick = (label, folderKey, def, placeholder) => {
-
-      const row = form.createDiv({ cls: 'hd-form-row' });
-
-      row.createEl('label', { text: label });
-
-      const sel = row.createEl('select', { cls: 'hd-input dropdown' });
-
-      sel.createEl('option', { value: '', text: placeholder });
-
-      const folder = String(this.plugin.settings[folderKey] || def || '').trim();
-
-      const files = folder ? this.plugin.markdownFilesIn(folder).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,200) : [];
-
-      files.forEach((f) => sel.createEl('option', { value: f.path, text: f.basename }));
-
-      return sel;
-
-    };
-
-    const promptPick = mkPick('Prompt note (optional)', 'promptsFolder', 'Prompts', 'Select prompt note');
-
-    const toolLinkPick = mkPick('Tool note (optional)', 'toolsFolder', 'Tools', 'Select tool note');
-
-    const articlePick = mkPick('Article note (optional)', 'articlesFolder', 'Articles', 'Select article note');
+    const promptPick = this.plugin.createMultiNotePicker(form, { label: 'Prompt note links (optional)', folderKey: 'promptsFolder', defaultFolder: 'Prompts', placeholder: 'Add prompt note…' });
+    const toolLinkPick = this.plugin.createMultiNotePicker(form, { label: 'Tool note links (required when Article is set)', folderKey: 'toolsFolder', defaultFolder: 'Tools', placeholder: 'Add tool note…' });
+    const articlePick = this.plugin.createMultiNotePicker(form, { label: 'Article note links (optional)', folderKey: 'articlesFolder', defaultFolder: 'Articles', placeholder: 'Add article note…' });
 
 
 
@@ -2420,18 +2488,22 @@ class HdSkillModal extends Modal {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Skill' : 'Skill (Workflow)');
       save.setText(this.editingPath ? 'Update Skill' : 'Save Skill');
-      if (!path) { title.value=''; purpose.value=''; prerequisites.value=''; steps.value=''; toolChoices.value=''; agent.value=''; promptPick.value=''; toolLinkPick.value=''; articlePick.value=''; expected.value=''; return; }
+      if (!path) { title.value=''; purpose.value=''; prerequisites.value=''; steps.value=''; toolChoices.value=''; agent.value=''; promptPick.clear(); toolLinkPick.clear(); articlePick.clear(); expected.value=''; refreshSubfolders(''); return; }
       const f = this.app.vault.getAbstractFileByPath(path);
       if (!(f instanceof TFile)) return;
+      const parent = (f.parent?.path || sFolder).replace(/\\/g,'/');
+      refreshSubfolders(parent === sFolder ? '' : (parent.startsWith(sFolder + '/') ? parent.slice(sFolder.length + 1) : ''));
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
-      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)', 'm')); return m ? m[1].trim() : ''; };
+      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) { try { v = JSON.parse(v); } catch { v = v.slice(1,-1); } } return String(v ?? '').trim(); };
+      const rawFm = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); return m ? m[1].trim() : ''; };
+      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
       title.value = f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
-      agent.value = get('agent') || '';
-      promptPick.value = get('prompt') || '';
-      toolLinkPick.value = get('tool') || get('tool_used') || '';
-      articlePick.value = get('article') || '';
+      const ensureOpt = (sel, val) => { const vv = String(val || '').trim(); if (!vv) return; if (![...sel.options].some((o) => o.value === vv)) sel.createEl('option', { value: vv, text: vv }); sel.value = vv; };
+      agent.value = ''; ensureOpt(agent, get('agent'));
+      promptPick.setValues(rawFm('prompt'));
+      toolLinkPick.setValues(rawFm('tool') || rawFm('tool_used'));
+      articlePick.setValues(rawFm('article'));
       purpose.value = sec('Purpose');
       prerequisites.value = sec('Prerequisites');
       steps.value = sec('Steps');
@@ -2447,34 +2519,41 @@ class HdSkillModal extends Modal {
     save.addEventListener('click', async () => {
       const v = title.value.trim();
       const agentVal = agent.value.trim();
-      const promptVal = promptPick.value.trim();
-      const toolVal = toolLinkPick.value.trim();
-      const articleVal = articlePick.value.trim();
+      const promptVals = promptPick.getValues();
+      const toolVals = toolLinkPick.getValues();
+      const articleVals = articlePick.getValues();
       if (!v) { title.focus(); return; }
       if (!agentVal) { new Notice('Agent name is required'); agent.focus(); return; }
+      if (articleVals.length && !toolVals.length) { new Notice('Skill linked to Article requires a Tool'); return; }
       try {
         if (this.editingPath) {
-          const f = this.app.vault.getAbstractFileByPath(this.editingPath);
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath);
           if (!(f instanceof TFile)) throw new Error('Skill file not found');
+          const destFolder = subPick.value ? `${sFolder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : sFolder;
+          if ((f.parent?.path || '') !== destFolder) {
+            f = await this.plugin.moveNoteToFolder(f, destFolder);
+            this.editingPath = f.path;
+          }
           const raw = await this.app.vault.read(f);
           const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
+          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let vv=m[1].trim(); if ((vv.startsWith('"')&&vv.endsWith('"'))||(vv.startsWith("'")&&vv.endsWith("'"))) { try { vv = JSON.parse(vv); } catch { vv = vv.slice(1,-1); } } return String(vv ?? '').trim(); };
           const iso = new Date().toISOString();
           const next = [
-            '---', 'type: skill', `status: ${get('status') || 'draft'}`, `agent: ${JSON.stringify(agentVal)}`, `prompt: ${JSON.stringify(promptVal)}`, `tool: ${JSON.stringify(toolVal)}`, `article: ${JSON.stringify(articleVal)}`,
+            '---', 'type: skill', `status: ${get('status') || 'draft'}`, `agent: ${JSON.stringify(agentVal)}`, `prompt: ${serializeLinkValues(promptVals)}`, `tool: ${serializeLinkValues(toolVals)}`, `article: ${serializeLinkValues(articleVals)}`,
             `created: ${get('created') || iso}`, `updated: ${iso}`, `date: ${get('date') || ymd(new Date())}`, `time: ${get('time') || ''}`, 'tags: [skill]', '---', '',
-            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Prompt: ${promptVal}`, `- Tool: ${toolVal}`, `- Article: ${articleVal}`, '',
+            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Prompt: ${formatLinkValues(promptVals)}`, `- Tool: ${formatLinkValues(toolVals)}`, `- Article: ${formatLinkValues(articleVals)}`, '',
             '## Purpose', purpose.value.trim(), '', '## Prerequisites', prerequisites.value.trim(), '',
             '## Steps', steps.value.trim(), '', '## Tool Choices', toolChoices.value.trim(), '', '## Expected Output', expected.value.trim(), '', '## Validation', ((raw.match(/^## Validation\s*\n([\s\S]*?)(?=^## |\Z)/m) || [,''])[1] || '').trim(), ''
           ].join('\n');
           await this.app.vault.modify(f, next);
-          new Notice('Skill updated ✓');
+          new Notice('Skill updated \u2713');
         } else {
           await this.plugin.captureToInbox('skill', v, {
             purpose: purpose.value.trim(), prerequisites: prerequisites.value.trim(), steps: steps.value.trim(), tool_choices: toolChoices.value.trim(),
-            expected_output: expected.value.trim(), validation: '', agent: agentVal, prompt: promptVal, tool: toolVal, article: articleVal, status: 'draft',
+            expected_output: expected.value.trim(), validation: '', agent: agentVal, prompt: promptVals, tool: toolVals, article: articleVals, status: 'draft',
+            subfolder: String(subPick.value || '').trim(),
           });
-          new Notice('Skill saved ✓');
+          new Notice('Skill saved \u2713');
         }
         this.close();
         this.plugin.refreshViews(400);
@@ -2483,6 +2562,7 @@ class HdSkillModal extends Modal {
         new Notice(`Agentic dashboard: ${e.message || 'could not save skill'}`);
       }
     });
+    if (this.editingPath) loadSkill(this.editingPath).catch(console.error);
     title.focus();
   }
 
@@ -2513,53 +2593,57 @@ class HdMemoryModal extends Modal {
     titleRow.createEl('label', { text: 'Memory title' });
     const title = titleRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. Summarized YouTube video with transcript tool' } });
 
+    const { subPick, refreshSubfolders } = this.plugin.buildSubfolderControls(form, mFolder, { rootLabel: `(${mFolder} root)` });
+
     const whenRow = form.createDiv({ cls: 'hd-form-row hd-form-inline' });
     const wWrap = whenRow.createDiv();
     wWrap.createEl('label', { text: 'When' });
     const when = wWrap.createEl('input', { cls: 'hd-input', attr: { type: 'date', value: ymd(new Date()) } });
     const whereWrap = whenRow.createDiv();
-    whereWrap.createEl('label', { text: 'Where / environment' });
-    const where = whereWrap.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'desktop, mobile, server…' } });
+    whereWrap.createEl('label', { text: 'Environment (required)' });
+    const where = whereWrap.createEl('select', { cls: 'hd-input dropdown' });
+    where.createEl('option', { value: '', text: 'Select environment (required)' });
+    this.plugin.getMemoryEnvironments().forEach((env) => where.createEl('option', { value: env, text: env }));
 
     const agentRow = form.createDiv({ cls: 'hd-form-row' });
-    agentRow.createEl('label', { text: 'Agent name (required)' });
-    const agent = agentRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. Hermes, Codex, ResearchAgent' } });
+    agentRow.createEl('label', { text: 'Agent (required)' });
+    const agent = agentRow.createEl('select', { cls: 'hd-input dropdown' });
+    agent.createEl('option', { value: '', text: 'Select agent (required)' });
+    this.plugin.getChatParticipants().forEach((name) => agent.createEl('option', { value: name, text: name }));
 
-    const mkPick = (label, folderKey, def, placeholder) => {
-      const row = form.createDiv({ cls: 'hd-form-row' });
-      row.createEl('label', { text: label });
-      const sel = row.createEl('select', { cls: 'hd-input dropdown' });
-      sel.createEl('option', { value: '', text: placeholder });
-      const folder = String(this.plugin.settings[folderKey] || def || '').trim();
-      const files = folder ? this.plugin.markdownFilesIn(folder).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0,200) : [];
-      files.forEach((f) => sel.createEl('option', { value: f.path, text: f.basename }));
-      return sel;
-    };
-    const articlePick = mkPick('Article note (optional)', 'articlesFolder', 'Articles', 'Select article note');
-    const skillPick = mkPick('Skill note (optional)', 'skillsFolder', 'Skills', 'Select skill note');
-    const toolPick = mkPick('Tool note (optional)', 'toolsFolder', 'Tools', 'Select tool note');
+    const articlePick = this.plugin.createMultiNotePicker(form, { label: 'Article notes (required, at least one)', folderKey: 'articlesFolder', defaultFolder: 'Articles', placeholder: 'Add article note…', required: true });
+    const skillPick = this.plugin.createMultiNotePicker(form, { label: 'Skill notes (required, at least one)', folderKey: 'skillsFolder', defaultFolder: 'Skills', placeholder: 'Add skill note…', required: true });
+    const toolPick = this.plugin.createMultiNotePicker(form, { label: 'Tool notes (required, at least one)', folderKey: 'toolsFolder', defaultFolder: 'Tools', placeholder: 'Add tool note…', required: true });
 
     const outcomeRow = form.createDiv({ cls: 'hd-form-row' });
     outcomeRow.createEl('label', { text: 'Outcome / What worked' });
-    const outcome = outcomeRow.createEl('textarea', { cls: 'hd-input hd-textarea', attr: { rows: 4, placeholder: 'What succeeded, key conditions, reusable takeaway…' } });
+    const outcome = outcomeRow.createEl('textarea', { cls: 'hd-input hd-textarea', attr: { rows: 4, placeholder: 'What succeeded, key conditions, reusable takeaway' } });
 
     const hint = form.createDiv({ cls: 'hd-form-hint' });
-    hint.setText('Memory = successful-works record (when/where/which skill/which tool/article). Not session or global memory.');
+    hint.setText('Memory = successful-works record (when/where/which skill/which tool/article). All traceability fields are required.');
 
     const loadMemory = async (path) => {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Memory' : 'Memory (Successful Work)');
       save.setText(this.editingPath ? 'Update Memory' : 'Save Memory');
-      if (!path) { title.value=''; when.value=ymd(new Date()); where.value=''; agent.value=''; articlePick.value=''; skillPick.value=''; toolPick.value=''; outcome.value=''; return; }
+      if (!path) { title.value=''; when.value=ymd(new Date()); where.value=''; agent.value=''; articlePick.clear(); skillPick.clear(); toolPick.clear(); outcome.value=''; refreshSubfolders(''); return; }
       const f = this.app.vault.getAbstractFileByPath(path);
       if (!(f instanceof TFile)) return;
+      const parent = (f.parent?.path || mFolder).replace(/\\/g,'/');
+      refreshSubfolders(parent === mFolder ? '' : (parent.startsWith(mFolder + '/') ? parent.slice(mFolder.length + 1) : ''));
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
-      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)', 'm')); return m ? m[1].trim() : ''; };
+      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) { try { v = JSON.parse(v); } catch { v = v.slice(1,-1); } } return String(v ?? '').trim(); };
+      const rawFm = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); return m ? m[1].trim() : ''; };
+      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
       title.value = f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
+      const ensureOpt = (sel, val) => { const v = String(val || '').trim(); if (!v) return; if (![...sel.options].some((o) => o.value === v)) sel.createEl('option', { value: v, text: v }); sel.value = v; };
       when.value = get('when') || get('date') || ymd(new Date());
-      where.value = get('where') || ''; agent.value = get('agent') || ''; articlePick.value = get('article') || ''; skillPick.value = get('skill') || ''; toolPick.value = get('tool_used') || get('tool') || '';
+      ensureOpt(where, get('where'));
+      ensureOpt(agent, get('agent'));
+      articlePick.setValues(rawFm('article'));
+      skillPick.setValues(rawFm('skill'));
+      toolPick.setValues(rawFm('tool_used') || rawFm('tool'));
       outcome.value = sec('Outcome');
     };
     editPick.addEventListener('change', () => loadMemory(editPick.value));
@@ -2571,35 +2655,46 @@ class HdMemoryModal extends Modal {
     save.addEventListener('click', async () => {
       const v = title.value.trim();
       const agentVal = agent.value.trim();
-      const articleVal = articlePick.value.trim();
-      const skillVal = skillPick.value.trim();
-      const toolVal = toolPick.value.trim();
+      const whereVal = where.value.trim();
+      const articleVals = articlePick.getValues();
+      const skillVals = skillPick.getValues();
+      const toolVals = toolPick.getValues();
       if (!v) { title.focus(); return; }
-      if (!agentVal) { new Notice('Agent name is required'); agent.focus(); return; }
+      if (!agentVal) { new Notice('Agent is required'); agent.focus(); return; }
+      if (!whereVal) { new Notice('Environment is required'); where.focus(); return; }
+      if (!toolVals.length) { new Notice('Tool is required (select at least one)'); return; }
+      if (!skillVals.length) { new Notice('Skill is required (select at least one)'); return; }
+      if (!articleVals.length) { new Notice('Article is required (select at least one)'); return; }
       try {
         if (this.editingPath) {
-          const f = this.app.vault.getAbstractFileByPath(this.editingPath);
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath);
           if (!(f instanceof TFile)) throw new Error('Memory file not found');
+          const destFolder = subPick.value ? `${mFolder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : mFolder;
+          if ((f.parent?.path || '') !== destFolder) {
+            f = await this.plugin.moveNoteToFolder(f, destFolder);
+            this.editingPath = f.path;
+          }
           const raw = await this.app.vault.read(f);
           const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
+          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let vv=m[1].trim(); if ((vv.startsWith('"')&&vv.endsWith('"'))||(vv.startsWith("'")&&vv.endsWith("'"))) { try { vv = JSON.parse(vv); } catch { vv = vv.slice(1,-1); } } return String(vv ?? '').trim(); };
           const iso = new Date().toISOString();
           const status = get('status') || 'recorded';
           const next = [
-            '---', 'type: memory', `status: ${status}`, `agent: ${JSON.stringify(agentVal)}`, `when: ${JSON.stringify(when.value || ymd(new Date()))}`, `where: ${JSON.stringify(where.value.trim())}`,
-            `skill: ${JSON.stringify(skillVal)}`, `tool_used: ${JSON.stringify(toolVal)}`, `article: ${JSON.stringify(articleVal)}`,
+            '---', 'type: memory', `status: ${status}`, `agent: ${JSON.stringify(agentVal)}`, `when: ${JSON.stringify(when.value || ymd(new Date()))}`, `where: ${JSON.stringify(whereVal)}`,
+            `skill: ${serializeLinkValues(skillVals)}`, `tool_used: ${serializeLinkValues(toolVals)}`, `article: ${serializeLinkValues(articleVals)}`,
             `created: ${get('created') || iso}`, `updated: ${iso}`, `date: ${get('date') || ymd(new Date())}`, `time: ${get('time') || ''}`, 'tags: [memory]', '---', '',
-            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Article: ${articleVal}`, `- Skill: ${skillVal}`, `- Tool: ${toolVal}`, '',
-            '## When / Where', `- When: ${when.value || ymd(new Date())}`, `- Where: ${where.value.trim()}`, '',
+            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Article: ${formatLinkValues(articleVals)}`, `- Skill: ${formatLinkValues(skillVals)}`, `- Tool: ${formatLinkValues(toolVals)}`, '',
+            '## When / Where', `- When: ${when.value || ymd(new Date())}`, `- Where: ${whereVal}`, '',
             '## Outcome', outcome.value.trim(), ''
           ].join('\n');
           await this.app.vault.modify(f, next);
-          new Notice('Memory updated ✓');
+          new Notice('Memory updated \u2713');
         } else {
           await this.plugin.captureToInbox('memory', v, {
-            when: when.value, where: where.value.trim(), skill: skillVal, tool_used: toolVal, agent: agentVal, article: articleVal, outcome: outcome.value.trim(), status: 'recorded',
+            when: when.value, where: whereVal, skill: skillVals, tool_used: toolVals, agent: agentVal, article: articleVals, outcome: outcome.value.trim(), status: 'recorded',
+            subfolder: String(subPick.value || '').trim(),
           });
-          new Notice('Memory saved ✓');
+          new Notice('Memory saved \u2713');
         }
         this.close();
         this.plugin.refreshViews(400);
@@ -2643,30 +2738,23 @@ class HdPromptModal extends Modal {
     titleRow.createEl('label', { text: 'Prompt name' });
     const title = titleRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. Phase 2 debug guardrail' } });
 
+    const { subPick, refreshSubfolders } = this.plugin.buildSubfolderControls(form, pFolder, { rootLabel: `(${pFolder} root)` });
+
     const typeRow = form.createDiv({ cls: 'hd-form-row' });
     typeRow.createEl('label', { text: 'Prompt type' });
     const promptType = typeRow.createEl('select', { cls: 'hd-input dropdown' });
     ['plan', 'build', 'debug', 'one-shot', 'guardrails', 'orchestration'].forEach((t) => promptType.createEl('option', { value: t, text: t }));
 
     const agentRow = form.createDiv({ cls: 'hd-form-row' });
-    agentRow.createEl('label', { text: 'Agent name (required)' });
-    const agent = agentRow.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'e.g. Hermes, Codex, ResearchAgent' } });
+    agentRow.createEl('label', { text: 'Agent (required)' });
+    const agent = agentRow.createEl('select', { cls: 'hd-input dropdown' });
+    agent.createEl('option', { value: '', text: 'Select agent (required)' });
+    this.plugin.getChatParticipants().forEach((name) => agent.createEl('option', { value: name, text: name }));
 
-    const mkPick = (label, folderKey, def, placeholder) => {
-      const row = form.createDiv({ cls: 'hd-form-row' });
-      row.createEl('label', { text: label });
-      const sel = row.createEl('select', { cls: 'hd-input dropdown' });
-      sel.createEl('option', { value: '', text: placeholder });
-      const folder = String(this.plugin.settings[folderKey] || def || '').trim();
-      const files = folder ? this.plugin.markdownFilesIn(folder).sort((a,b)=>b.stat.mtime-a.stat.mtime).slice(0, 100) : [];
-      files.forEach((f) => sel.createEl('option', { value: f.path, text: f.basename }));
-      return sel;
-    };
-
-    const articlePick = mkPick('Article note link', 'articlesFolder', 'Articles', 'Select article note (optional)');
-    const toolPick = mkPick('Tool note link', 'toolsFolder', 'Tools', 'Select tool note (optional)');
-    const memoryPick = mkPick('Memory note link', 'memoriesFolder', 'Memories', 'Select memory note (optional)');
-    const skillPick = mkPick('Skill note link', 'skillsFolder', 'Skills', 'Select skill note (optional)');
+    const articlePick = this.plugin.createMultiNotePicker(form, { label: 'Article note links', folderKey: 'articlesFolder', defaultFolder: 'Articles', placeholder: 'Add article note…' });
+    const toolPick = this.plugin.createMultiNotePicker(form, { label: 'Tool note links', folderKey: 'toolsFolder', defaultFolder: 'Tools', placeholder: 'Add tool note…' });
+    const memoryPick = this.plugin.createMultiNotePicker(form, { label: 'Memory note links', folderKey: 'memoriesFolder', defaultFolder: 'Memories', placeholder: 'Add memory note…' });
+    const skillPick = this.plugin.createMultiNotePicker(form, { label: 'Skill note links', folderKey: 'skillsFolder', defaultFolder: 'Skills', placeholder: 'Add skill note…' });
 
     const purposeRow = form.createDiv({ cls: 'hd-form-row' });
     purposeRow.createEl('label', { text: 'Purpose / When to use' });
@@ -2683,20 +2771,24 @@ class HdPromptModal extends Modal {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Prompt' : 'Prompt');
       save.setText(this.editingPath ? 'Update Prompt' : 'Save Prompt');
-      if (!path) { title.value=''; purpose.value=''; content.value=''; agent.value=''; promptType.value='plan'; articlePick.value=''; toolPick.value=''; memoryPick.value=''; skillPick.value=''; return; }
+      if (!path) { title.value=''; purpose.value=''; content.value=''; agent.value=''; promptType.value='plan'; articlePick.clear(); toolPick.clear(); memoryPick.clear(); skillPick.clear(); refreshSubfolders(''); return; }
       const f = this.app.vault.getAbstractFileByPath(path);
       if (!(f instanceof TFile)) return;
+      const parent = (f.parent?.path || pFolder).replace(/\\/g,'/');
+      refreshSubfolders(parent === pFolder ? '' : (parent.startsWith(pFolder + '/') ? parent.slice(pFolder.length + 1) : ''));
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
-      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)', 'm')); return m ? m[1].trim() : ''; };
+      const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) { try { v = JSON.parse(v); } catch { v = v.slice(1,-1); } } return String(v ?? '').trim(); };
+      const getRaw = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); return m ? m[1].trim() : ''; };
+      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
       title.value = f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
+      const ensureOpt = (sel, val) => { const vv = String(val || '').trim(); if (!vv) return; if (![...sel.options].some((o) => o.value === vv)) sel.createEl('option', { value: vv, text: vv }); sel.value = vv; };
       promptType.value = get('prompt_type') || 'plan';
-      agent.value = get('agent') || '';
-      articlePick.value = get('article') || '';
-      toolPick.value = get('tool') || '';
-      memoryPick.value = get('memory') || '';
-      skillPick.value = get('skill') || '';
+      agent.value = ''; ensureOpt(agent, get('agent'));
+      articlePick.setValues(getRaw('article'));
+      toolPick.setValues(getRaw('tool'));
+      memoryPick.setValues(getRaw('memory'));
+      skillPick.setValues(getRaw('skill'));
       purpose.value = sec('Purpose');
       content.value = sec('Prompt');
     };
@@ -2713,30 +2805,40 @@ class HdPromptModal extends Modal {
       if (!v) { title.focus(); return; }
       if (!agentVal) { new Notice('Agent name is required'); agent.focus(); return; }
       if (!contentVal) { new Notice('Prompt content is required'); content.focus(); return; }
+      const articleVals = articlePick.getValues();
+      const toolVals = toolPick.getValues();
+      const memoryVals = memoryPick.getValues();
+      const skillVals = skillPick.getValues();
       try {
         if (this.editingPath) {
-          const f = this.app.vault.getAbstractFileByPath(this.editingPath);
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath);
           if (!(f instanceof TFile)) throw new Error('Prompt file not found');
+          const destFolder = subPick.value ? `${pFolder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : pFolder;
+          if ((f.parent?.path || '') !== destFolder) {
+            f = await this.plugin.moveNoteToFolder(f, destFolder);
+            this.editingPath = f.path;
+          }
           const raw = await this.app.vault.read(f);
           const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
-          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v=m[1].trim(); if ((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
+          const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let val=m[1].trim(); if ((val.startsWith('"')&&val.endsWith('"'))||(val.startsWith("'")&&val.endsWith("'"))) { try { val = JSON.parse(val); } catch { val = val.slice(1,-1); } } return String(val ?? '').trim(); };
           const iso = new Date().toISOString();
           const next = [
             '---', 'type: prompt', `status: ${get('status') || 'draft'}`, `prompt_type: ${promptType.value}`, `agent: ${JSON.stringify(agentVal)}`,
-            `article: ${JSON.stringify(articlePick.value)}`, `tool: ${JSON.stringify(toolPick.value)}`, `memory: ${JSON.stringify(memoryPick.value)}`, `skill: ${JSON.stringify(skillPick.value)}`,
+            `article: ${serializeLinkValues(articleVals)}`, `tool: ${serializeLinkValues(toolVals)}`, `memory: ${serializeLinkValues(memoryVals)}`, `skill: ${serializeLinkValues(skillVals)}`,
             `created: ${get('created') || iso}`, `updated: ${iso}`, `date: ${get('date') || ymd(new Date())}`, `time: ${get('time') || ''}`, 'tags: [prompt]', '---', '',
-            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Article: ${articlePick.value}`, `- Tool: ${toolPick.value}`, `- Memory: ${memoryPick.value}`, `- Skill: ${skillPick.value}`, '',
+            `# ${v}`, '', '## Links', `- Agent: ${agentVal}`, `- Article: ${formatLinkValues(articleVals)}`, `- Tool: ${formatLinkValues(toolVals)}`, `- Memory: ${formatLinkValues(memoryVals)}`, `- Skill: ${formatLinkValues(skillVals)}`, '',
             '## Metadata', `- Prompt type: ${promptType.value}`, `- Status: ${get('status') || 'draft'}`, '',
             '## Purpose', purpose.value.trim(), '', '## Prompt', contentVal, ''
           ].join('\n');
           await this.app.vault.modify(f, next);
-          new Notice('Prompt updated ✓');
+          new Notice('Prompt updated \u2713');
         } else {
           await this.plugin.captureToInbox('prompt', v, {
-            prompt_type: promptType.value, agent: agentVal, article: articlePick.value, tool: toolPick.value, memory: memoryPick.value, skill: skillPick.value,
+            prompt_type: promptType.value, agent: agentVal, article: articleVals, tool: toolVals, memory: memoryVals, skill: skillVals,
             purpose: purpose.value.trim(), content: contentVal, status: 'draft',
+            subfolder: String(subPick.value || '').trim(),
           });
-          new Notice('Prompt saved ✓');
+          new Notice('Prompt saved \u2713');
         }
         this.close();
         this.plugin.refreshViews(400);
@@ -2745,6 +2847,7 @@ class HdPromptModal extends Modal {
         new Notice(`Agentic dashboard: ${e.message || 'could not save prompt'}`);
       }
     });
+    if (this.editingPath) loadPrompt(this.editingPath).catch(console.error);
     title.focus();
   }
 
@@ -2787,10 +2890,75 @@ class HdBriefingModal extends Modal {
       wrap.createEl('span', { text: label }); return cb;
     };
     const fmGet = (fm, k) => { const m = String(fm || '').match(new RegExp('^' + k + ':\\s*(.*)$', 'm')); if (!m) return ''; let v = m[1].trim(); if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) try { v = JSON.parse(v); } catch { v = v.slice(1, -1); } return String(v || '').trim(); };
-    const sec = (raw, h) => { const m = String(raw || '').match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)', 'm')); return m ? m[1].trim() : ''; };
+    const sec = (raw, h) => { const m = String(raw || '').match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm')); return m ? m[1].trim() : ''; };
 
-    const cadence = selectRow('Briefing type', [['daily','Daily'],['morning','Morning'],['evening','Evening'],['night','Night']], 'daily');
-    const agent = field('Agent name', 'text', 'Hermes / agent');
+    const cadence = selectRow('Briefing type', [['daily','Daily'],['morning','Morning'],['evening','Evening'],['night','Night'],['custom','Custom']], 'daily');
+    const name = field('Briefing name', 'text', 'e.g. Morning standup, Weekly review...');
+    const dtRow = root.createDiv({ cls: 'hd-form-row hd-form-inline' });
+    const dwrap = dtRow.createDiv();
+    dwrap.createEl('label', { text: 'Date' });
+    const date = dwrap.createEl('input', { cls: 'hd-input', attr: { type: 'date', value: ymd(new Date()) } });
+    const twrap = dtRow.createDiv();
+    twrap.createEl('label', { text: 'Time' });
+    const time = twrap.createEl('input', { cls: 'hd-input', attr: { type: 'time', value: '' } });
+
+    const recRow = root.createDiv({ cls: 'hd-form-row' });
+    recRow.createEl('label', { text: 'Repeat' });
+    const repeatSel = recRow.createEl('select', { cls: 'hd-input dropdown' });
+    [['none','None'],['every day','Every day'],['every week','Every week'],['every month','Every month'],['every year','Every year'],['every weekday','Every weekday'],['interval','Custom interval...'],['weekdays','Specific weekdays...']]
+      .forEach(([v,t]) => repeatSel.createEl('option', { value: v, text: t }));
+    const recDetail = root.createDiv({ cls: 'hd-form-row' });
+    recDetail.style.display = 'none';
+    const intervalWrap = recDetail.createDiv({ cls: 'hd-inline-fields' });
+    intervalWrap.style.display = 'none'; intervalWrap.style.gap = '8px'; intervalWrap.style.alignItems = 'center';
+    const recN = intervalWrap.createEl('input', { cls: 'hd-input', attr: { type: 'number', min: '1', value: '1', style: 'width:90px' } });
+    const recUnit = intervalWrap.createEl('select', { cls: 'hd-input dropdown' });
+    [['days','days'],['weeks','weeks'],['months','months'],['years','years']].forEach(([v,t]) => recUnit.createEl('option', { value: v, text: t }));
+    const weekdaysWrap = recDetail.createDiv();
+    weekdaysWrap.style.display = 'none'; weekdaysWrap.style.flexWrap = 'wrap'; weekdaysWrap.style.gap = '8px 12px';
+    const weekdayChecks = [];
+    ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'].forEach((day) => {
+      const lbl = weekdaysWrap.createEl('label', { cls: 'hd-check-label' }); lbl.style.display = 'inline-flex'; lbl.style.gap = '4px'; lbl.style.alignItems = 'center';
+      const cb = lbl.createEl('input', { attr: { type: 'checkbox' } }); cb.dataset.day = day; lbl.createSpan({ text: day.slice(0,3) }); weekdayChecks.push(cb);
+    });
+    const syncRepeatUI = () => {
+      const v = repeatSel.value;
+      const showInterval = v === 'interval'; const showWeekdays = v === 'weekdays';
+      recDetail.style.display = (showInterval || showWeekdays) ? '' : 'none';
+      intervalWrap.style.display = showInterval ? 'flex' : 'none';
+      weekdaysWrap.style.display = showWeekdays ? 'flex' : 'none';
+    };
+    repeatSel.addEventListener('change', syncRepeatUI);
+    syncRepeatUI();
+    const buildRepeat = () => {
+      const v = repeatSel.value;
+      if (v === 'none') return '';
+      if (v === 'interval') { const n = Math.max(1, parseInt(recN.value || '1', 10) || 1); return `every ${n} ${recUnit.value}`; }
+      if (v === 'weekdays') { const days = weekdayChecks.filter((cb) => cb.checked).map((cb) => cb.dataset.day); return days.length ? `every ${days.join(', ')}` : ''; }
+      return v;
+    };
+    const applyRepeat = (raw) => {
+      const r = String(raw || '').trim();
+      if (!r) { repeatSel.value = 'none'; syncRepeatUI(); return; }
+      const low = r.toLowerCase();
+      if (low === 'every weekday') { repeatSel.value = 'every weekday'; syncRepeatUI(); return; }
+      const dayMatch = low.match(/^every\s+((?:(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)(?:\s*,\s*)?)+)$/i);
+      if (dayMatch) { repeatSel.value = 'weekdays'; const parts = dayMatch[1].split(',').map((x) => x.trim().toLowerCase()); weekdayChecks.forEach((cb) => { cb.checked = parts.includes(String(cb.dataset.day).toLowerCase()); }); syncRepeatUI(); return; }
+      const iv = low.match(/^every\s+(\d+)\s+(day|days|week|weeks|month|months|year|years)$/i);
+      if (iv) { repeatSel.value = 'interval'; recN.value = String(iv[1]); recUnit.value = iv[2].toLowerCase().replace(/s?$/, 's'); syncRepeatUI(); return; }
+      const simple = { 'every day':'every day','every week':'every week','every month':'every month','every year':'every year' };
+      if (simple[low]) { repeatSel.value = simple[low]; syncRepeatUI(); return; }
+      // fallback: show as custom interval text not losslessly represented
+      let opt = Array.from(repeatSel.options).find((o) => o.value === '__custom_raw__');
+      if (!opt) { opt = repeatSel.createEl('option', { value: '__custom_raw__', text: 'Custom rule (preserved)' }); opt.dataset.raw = r; }
+      opt.dataset.raw = r; repeatSel.value = '__custom_raw__'; syncRepeatUI();
+    };
+
+    const agentRow = root.createDiv({ cls: 'hd-form-row' });
+    agentRow.createEl('label', { text: 'Agent' });
+    const agent = agentRow.createEl('select', { cls: 'hd-input dropdown' });
+    agent.createEl('option', { value: '', text: 'Select agent (optional)' });
+    this.plugin.getChatParticipants().forEach((n) => agent.createEl('option', { value: n, text: n }));
     const where = field('Where / channel', 'text', 'Dashboard, Telegram, note...');
     const how = field('How to brief', 'text', 'Short bullets, detailed, voice...');
     root.createEl('div', { cls: 'hd-form-row' }).createEl('label', { text: 'Include sections (new briefing / regenerate)' });
@@ -2807,13 +2975,18 @@ class HdBriefingModal extends Modal {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Briefing' : 'Briefing');
       save.textContent = this.editingPath ? 'Update briefing' : 'Create briefing';
-      if (!path) return;
+      if (!path) { name.value=''; date.value=ymd(new Date()); time.value=''; repeatSel.value='none'; syncRepeatUI(); return; }
       const f = this.app.vault.getAbstractFileByPath(path);
       if (!(f instanceof TFile)) return;
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
+      const ensureOpt = (sel, val) => { const vv = String(val || '').trim(); if (!vv) return; if (![...sel.options].some((o) => o.value === vv)) sel.createEl('option', { value: vv, text: vv }); sel.value = vv; };
       cadence.value = fmGet(fm, 'cadence') || 'daily';
-      agent.value = fmGet(fm, 'agent');
+      name.value = fmGet(fm, 'briefing_name') || fmGet(fm, 'name') || f.basename || '';
+      date.value = fmGet(fm, 'date') || ymd(new Date());
+      time.value = fmGet(fm, 'time') || '';
+      applyRepeat(fmGet(fm, 'repeat'));
+      agent.value = ''; ensureOpt(agent, fmGet(fm, 'agent'));
       where.value = fmGet(fm, 'where');
       how.value = fmGet(fm, 'how');
       specialNews.value = sec(raw, 'Special news for user');
@@ -2829,28 +3002,40 @@ class HdBriefingModal extends Modal {
 
     save.addEventListener('click', async () => {
       try {
+        const nameVal = String(name.value || '').trim();
+        const dateVal = String(date.value || '').trim() || ymd(new Date());
+        const timeVal = String(time.value || '').trim();
+        const repeatVal = (repeatSel.value === '__custom_raw__' ? (repeatSel.options[repeatSel.selectedIndex]?.dataset?.raw || '') : buildRepeat()) || '';
+        if (repeatSel.value === 'weekdays' && !weekdayChecks.some((cb) => cb.checked)) { new Notice('Select at least one weekday'); return; }
         if (this.editingPath) {
           const f = this.app.vault.getAbstractFileByPath(this.editingPath);
           if (!(f instanceof TFile)) throw new Error('Briefing file not found');
           const raw = await this.app.vault.read(f);
           const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
           const iso = new Date().toISOString();
-          const dateStr = fmGet(fm, 'date') || ymd(new Date());
           const label = String(cadence.value || 'daily').trim().toLowerCase(); const Label = label.charAt(0).toUpperCase() + label.slice(1);
+          const finalName = nameVal || fmGet(fm, 'briefing_name') || fmGet(fm, 'name') || f.basename;
+          const setFm = (src, k, v) => {
+            const re = new RegExp('^' + k + ':\\s*.*$', 'm');
+            return re.test(src) ? src.replace(re, `${k}: ${v}`) : src.replace(/^---\n/, `---\n${k}: ${v}\n`);
+          };
           const setSec = (src, h, body) => {
-            const re = new RegExp('(^## ' + h + '\\s*\\n)([\\s\\S]*?)(?=^## |\\Z)', 'm');
+            const re = new RegExp('(^## ' + h + '\\s*\\n)([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm');
             if (re.test(src)) return src.replace(re, `$1${body}\n\n`);
             return src.replace(/\s*$/, '\n\n## ' + h + '\n' + body + '\n');
           };
           let next = raw;
-          next = next.replace(/^cadence:\s*.*$/m, `cadence: ${label}`);
-          next = next.replace(/^agent:\s*.*$/m, `agent: ${JSON.stringify(agent.value.trim())}`);
-          next = next.replace(/^where:\s*.*$/m, `where: ${JSON.stringify(where.value.trim())}`);
-          next = next.replace(/^how:\s*.*$/m, `how: ${JSON.stringify(how.value.trim())}`);
-          next = next.replace(/^updated:\s*.*$/m, `updated: ${iso}`);
-          if (!/^updated:/m.test(next)) next = next.replace(/^created:\s*.*$/m, (m) => m + `\nupdated: ${iso}`);
-          next = next.replace(/^# .+$/m, `# ${Label} Briefing — ${dateStr}`);
-          next = setSec(next, 'Briefing setup', `- Cadence: ${Label}\n- Agent: ${agent.value.trim()}\n- How to brief: ${how.value.trim()}\n- Where: ${where.value.trim()}`);
+          next = setFm(next, 'cadence', label);
+          next = setFm(next, 'briefing_name', JSON.stringify(finalName));
+          next = setFm(next, 'date', dateVal);
+          next = setFm(next, 'time', JSON.stringify(timeVal));
+          next = setFm(next, 'repeat', JSON.stringify(repeatVal));
+          next = setFm(next, 'agent', JSON.stringify(agent.value.trim()));
+          next = setFm(next, 'where', JSON.stringify(where.value.trim()));
+          next = setFm(next, 'how', JSON.stringify(how.value.trim()));
+          next = setFm(next, 'updated', iso);
+          next = next.replace(/^# .+$/m, `# ${finalName}`);
+          next = setSec(next, 'Briefing setup', `- Name: ${finalName}\n- Cadence: ${Label}\n- Date: ${dateVal}\n- Time: ${timeVal}\n- Repeat: ${repeatVal}\n- Agent: ${agent.value.trim()}\n- How to brief: ${how.value.trim()}\n- Where: ${where.value.trim()}`);
           if (incNews.checked) next = setSec(next, 'Special news for user', String(specialNews.value || '').trim() || '- ');
           else next = next.replace(/^## Special news for user\s*\n[\s\S]*?(?=^## |\Z)/m, '');
           if (String(customReminder.value || '').trim()) next = setSec(next, 'Custom reminder', String(customReminder.value).trim());
@@ -2859,11 +3044,16 @@ class HdBriefingModal extends Modal {
           else next = next.replace(/^## Focus\s*\n[\s\S]*?(?=^## |\Z)/m, '');
           next = next.replace(/\n{3,}/g, '\n\n').replace(/\s*$/, '\n');
           await this.app.vault.modify(f, next);
-          new Notice('Briefing updated ✓');
+          new Notice('Briefing updated ?');
           this.plugin.refreshViews(400);
         } else {
           await this.plugin.createBriefingNote({
-            cadence: cadence.value, agent: agent.value.trim(), where: where.value.trim(), how: how.value.trim(),
+            name: nameVal,
+            cadence: cadence.value,
+            date: dateVal,
+            time: timeVal,
+            repeat: repeatVal,
+            agent: agent.value.trim(), where: where.value.trim(), how: how.value.trim(),
             includeSummary: incSummary.checked, includeProjectStatus: incProject.checked, includeReflection: incReflection.checked, includeSpecialNews: incNews.checked,
             specialNews: specialNews.value.trim(), customReminder: customReminder.value.trim(), focus: focus.value.trim(),
           });
@@ -2901,32 +3091,53 @@ class HdChatModal extends Modal {
     const fromSel = fromRow.createEl('select', { cls: 'hd-input dropdown' });
 
     const toRow = form.createDiv({ cls: 'hd-form-row' });
-    toRow.createEl('label', { text: 'To' });
-    const toSel = toRow.createEl('select', { cls: 'hd-input dropdown' });
+    toRow.createEl('label', { text: 'To (select one, multiple, or all)' });
+    const toList = toRow.createDiv({ cls: 'hd-chip-list' });
+    const toAllWrap = toRow.createDiv({ cls: 'hd-inline-row' });
+    const toAllCb = toAllWrap.createEl('input', { attr: { type: 'checkbox', id: 'hd-chat-toall' } });
+    toAllWrap.createEl('label', { text: 'To all (everyone except sender)', attr: { for: 'hd-chat-toall' } });
+    const selectedTo = new Set();
 
-    const msgRow = form.createDiv({ cls: 'hd-form-row' });
+    const footer = form.createDiv({ cls: 'hd-form-footer' });
+    const msgRow = footer.createDiv({ cls: 'hd-form-row' });
     msgRow.createEl('label', { text: 'Message' });
     const msg = msgRow.createEl('textarea', { cls: 'hd-input hd-textarea', attr: { rows: 4, placeholder: 'Plain message...' } });
 
-    const btnRow = form.createDiv({ cls: 'hd-form-btns' });
+    const btnRow = footer.createDiv({ cls: 'hd-form-btns' });
     const cancel = btnRow.createEl('button', { text: 'Cancel' });
     const send = btnRow.createEl('button', { cls: 'mod-cta', text: 'Send' });
+
+    const renderToList = () => {
+      const participants = this.plugin.getChatParticipants();
+      const from = String(fromSel.value || '').trim().toLowerCase();
+      // prune removed
+      [...selectedTo].forEach((p) => { if (!participants.some(x => x.toLowerCase() === p.toLowerCase())) selectedTo.delete(p); });
+      toList.empty();
+      participants.forEach((p) => {
+        const row = toList.createDiv({ cls: 'hd-inline-row' });
+        const cb = row.createEl('input', { attr: { type: 'checkbox' } });
+        cb.checked = selectedTo.has(p) || [...selectedTo].some(x => x.toLowerCase() === p.toLowerCase());
+        cb.disabled = toAllCb.checked || (from && p.toLowerCase() === from);
+        row.createEl('span', { text: p + (from && p.toLowerCase() === from ? ' (sender)' : '') });
+        cb.addEventListener('change', () => {
+          if (cb.checked) selectedTo.add(p); else { for (const x of [...selectedTo]) if (x.toLowerCase() === p.toLowerCase()) selectedTo.delete(x); }
+        });
+      });
+      if (!participants.length) toList.createSpan({ cls: 'hd-muted', text: 'No participants registered yet.' });
+    };
 
     const fillSelects = () => {
       const participants = this.plugin.getChatParticipants();
       const prevFrom = fromSel.value;
-      const prevTo = toSel.value;
       fromSel.empty();
       fromSel.createEl('option', { value: '', text: 'Select sender?' });
       for (const p of participants) fromSel.createEl('option', { value: p, text: p });
-      toSel.empty();
-      toSel.createEl('option', { value: '', text: 'Select recipient?' });
-      toSel.createEl('option', { value: 'To all', text: 'To all (everyone except sender)' });
-      for (const p of participants) toSel.createEl('option', { value: p, text: p });
       if (prevFrom && [...fromSel.options].some(o => o.value === prevFrom)) fromSel.value = prevFrom;
-      if (prevTo && [...toSel.options].some(o => o.value === prevTo)) toSel.value = prevTo;
+      renderToList();
     };
     fillSelects();
+    fromSel.addEventListener('change', () => renderToList());
+    toAllCb.addEventListener('change', () => { if (toAllCb.checked) selectedTo.clear(); renderToList(); });
 
     regBtn.addEventListener('click', async () => {
       const name = String(regInput.value || '').trim();
@@ -2934,8 +3145,8 @@ class HdChatModal extends Modal {
       await this.plugin.addChatParticipant(name);
       regInput.value = '';
       fillSelects();
-      // auto-select in From if empty, else keep
       if (!fromSel.value) fromSel.value = this.plugin.getChatParticipants().find(x => x.toLowerCase() === name.toLowerCase()) || '';
+      renderToList();
       new Notice(`Registered ${name}`);
     });
     regInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); regBtn.click(); } });
@@ -2943,15 +3154,15 @@ class HdChatModal extends Modal {
     cancel.addEventListener('click', () => this.close());
     send.addEventListener('click', async () => {
       const from = String(fromSel.value || '').trim();
-      const to = String(toSel.value || '').trim();
+      const to = toAllCb.checked ? 'To all' : [...selectedTo];
       const message = String(msg.value || '').trim();
       if (!from) { new Notice('Select From'); fromSel.focus(); return; }
-      if (!to) { new Notice('Select To'); toSel.focus(); return; }
+      if (to !== 'To all' && (!Array.isArray(to) || !to.length)) { new Notice('Select at least one recipient (or To all)'); return; }
       if (!message) { new Notice('Message required'); msg.focus(); return; }
       send.disabled = true;
       try {
         await this.plugin.sendChatMessage({ from, to, message });
-        new Notice('Chat message sent ?');
+        new Notice('Chat message sent ✓');
         this.close();
       } catch (e) {
         console.error('[agentic-dashboard] chat send failed', e);
@@ -2978,7 +3189,7 @@ class HdProjectModal extends Modal {
     this.modalEl.addClass('hd-modal');
     const form = this.contentEl.createDiv({ cls: 'hd-form' });
 
-    const projFolder = String(this.plugin.settings.projectsFolder || 'Projects').trim();
+    const projFolder = String(this.plugin.settings.projectsFolder || 'Projects').trim().replace(/^\/+|\/+$/g, '') || 'Projects';
     const editRow = form.createDiv({ cls: 'hd-form-row' });
     editRow.createEl('label', { text: 'Edit existing project' });
     const editPick = editRow.createEl('select', { cls: 'hd-input dropdown' });
@@ -2986,6 +3197,43 @@ class HdProjectModal extends Modal {
     this.plugin.markdownFilesIn(projFolder).sort((a,b)=>b.stat.mtime-a.stat.mtime)
       .forEach((f) => editPick.createEl('option', { value: f.path, text: f.basename }));
     if (this.editingPath) editPick.value = this.editingPath;
+
+    const subRow = form.createDiv({ cls: 'hd-form-row' });
+    subRow.createEl('label', { text: 'Folder / subfolder (optional)' });
+    const subPick = subRow.createEl('select', { cls: 'hd-input dropdown' });
+    const refreshSubfolders = (keep) => {
+      const current = keep ?? subPick.value;
+      subPick.innerHTML = '';
+      subPick.createEl('option', { value: '', text: '(Projects root)' });
+      this.plugin.listSubfolders(projFolder).forEach((p) => {
+        const rel = p.slice(projFolder.length).replace(/^\/+/, '');
+        subPick.createEl('option', { value: rel, text: rel });
+      });
+      if ([...subPick.options].some((o) => o.value === current)) subPick.value = current;
+    };
+    refreshSubfolders('');
+
+    const newSubRow = form.createDiv({ cls: 'hd-form-row' });
+    newSubRow.createEl('label', { text: 'Create subfolder (infinite depth)' });
+    const newSubInline = newSubRow.createDiv({ cls: 'hd-inline-row' });
+    const newSubName = newSubInline.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'Name or path (e.g. Client/2026/Phase2)' } });
+    const newSubBtn = newSubInline.createEl('button', { text: 'Create', attr: { type: 'button' } });
+    newSubBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const n = String(newSubName.value || '').trim();
+      if (!n) { new Notice('Enter a subfolder name or path'); return; }
+      try {
+        const base = subPick.value ? `${projFolder}/${subPick.value}` : projFolder;
+        const created = await this.plugin.createSubfolder(base, n);
+        const rel = created.slice(projFolder.length).replace(/^\/+/, '');
+        newSubName.value = '';
+        refreshSubfolders(rel);
+        new Notice(`Subfolder ready: ${created}`);
+      } catch (err) {
+        console.error('[agentic-dashboard] create project subfolder failed', err);
+        new Notice(`Agentic dashboard: ${err.message || 'could not create subfolder'}`);
+      }
+    });
 
     const nameRow = form.createDiv({ cls: 'hd-form-row' });
     nameRow.createEl('label', { text: 'Project name' });
@@ -3049,15 +3297,22 @@ class HdProjectModal extends Modal {
 
     const loadProject = async (path) => {
       this.editingPath = path || null; this.titleEl.setText(this.editingPath ? 'Edit Project' : 'Project'); save.setText(this.editingPath ? 'Update Project' : 'Save Project');
-      if (!path) { name.value=''; status.value='planning'; phase.value=''; instructions.value=''; linksArea.value=''; custom.value=''; tasks.value=''; table.value=''; return; }
+      if (!path) {
+        name.value=''; status.value='planning'; phase.value=''; instructions.value=''; linksArea.value=''; custom.value=''; tasks.value=''; table.value='';
+        refreshSubfolders('');
+        return;
+      }
       const f = this.app.vault.getAbstractFileByPath(path); if (!(f instanceof TFile)) return;
       const raw = await this.app.vault.read(f);
       const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
       const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$','m')); if(!m) return ''; let v=m[1].trim(); if((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
-      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |\\Z)','m')); return m?m[1].trim():''; };
+      const sec = (h) => { const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))','m')); return m?m[1].trim():''; };
       name.value = get('project_name') || f.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, '');
       status.value = get('status') || 'planning'; phase.value = get('phase') || '';
-      instructions.value = sec('Instructions'); linksArea.value = sec('Linked Artifacts'); custom.value = sec('Notes'); tasks.value = sec('Tasks'); table.value = sec('Table');
+      instructions.value = sec('Instructions / goal'); linksArea.value = sec('Linked Artifacts'); custom.value = sec('Notes'); tasks.value = sec('Tasks'); table.value = sec('Table');
+      const parent = f.parent?.path || projFolder;
+      const rel = parent === projFolder ? '' : parent.startsWith(projFolder + '/') ? parent.slice(projFolder.length + 1) : '';
+      refreshSubfolders(rel);
     };
     editPick.addEventListener('change', () => loadProject(editPick.value));
 
@@ -3075,13 +3330,18 @@ class HdProjectModal extends Modal {
           `# ${v}`,'','## Instructions / goal',instructions.value.trim(),'','## Linked Artifacts',linksArea.value.trim(),'','## Notes',custom.value.trim(),'','## Tasks',tasks.value.trim(),'','## Table',table.value.trim(),''
         ].join('\n');
         if (this.editingPath) {
-          const f = this.app.vault.getAbstractFileByPath(this.editingPath); if (!(f instanceof TFile)) throw new Error('Project file not found');
+          let f = this.app.vault.getAbstractFileByPath(this.editingPath); if (!(f instanceof TFile)) throw new Error('Project file not found');
+          const targetFolder = subPick.value ? `${projFolder}/${String(subPick.value).replace(/^\/+|\/+$/g,'')}` : projFolder;
+          if ((f.parent?.path || '') !== targetFolder) {
+            f = await this.plugin.moveNoteToFolder(f, targetFolder);
+            this.editingPath = f.path;
+          }
           const raw = await this.app.vault.read(f); const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || [,''])[1];
           const get = (k) => { const m = fm.match(new RegExp('^' + k + ':\\s*(.*)$','m')); if(!m) return ''; let v=m[1].trim(); if((v.startsWith('"')&&v.endsWith('"'))||(v.startsWith("'")&&v.endsWith("'"))) v=v.slice(1,-1); return v; };
           await this.app.vault.modify(f, build(get('created'), get('time'), get('status')));
           new Notice('Project updated ✓');
         } else {
-          await this.plugin.captureToInbox('project', v, { status: status.value, phase: phase.value.trim(), instructions: instructions.value.trim(), links: linksArea.value.trim(), notes: custom.value.trim(), tasks: tasks.value.trim(), table: table.value.trim() });
+          await this.plugin.captureToInbox('project', v, { status: status.value, phase: phase.value.trim(), instructions: instructions.value.trim(), links: linksArea.value.trim(), notes: custom.value.trim(), tasks: tasks.value.trim(), table: table.value.trim(), subfolder: String(subPick.value || '').trim() });
           new Notice('Project saved ✓');
         }
         this.close(); this.plugin.refreshViews(400);
@@ -3147,6 +3407,7 @@ class HdTodoModal extends Modal {
           await this.plugin.linkIntoDaily(ymd(new Date()), '## To Do', `- ${this.plugin.linkFor(base, file.path)}`);
         }
         if (attachToPath) await this.attachTodoToNote(file, attachToPath);
+        if (typeof this.opts.onCreated === 'function') await this.opts.onCreated(file);
         await this.app.workspace.getLeaf(false).openFile(file);
         new Notice(attachLabel ? `To Do created and attached to ${attachLabel} ✓` : 'To Do note created ✓');
         this.close();
@@ -3476,6 +3737,7 @@ class HermesDashboardSettingTab extends PluginSettingTab {
           { name: 'To Do folder', desc: 'To Do list notes (internal tool).', control: { type: 'folder', key: 'todosFolder', defaultValue: D.todosFolder } },
           { name: 'Books folder', desc: 'Book rich-form notes.', control: { type: 'folder', key: 'booksFolder', defaultValue: D.booksFolder } },
           { name: 'Movies folder', desc: 'Movie rich-form notes.', control: { type: 'folder', key: 'moviesFolder', defaultValue: D.moviesFolder } },
+          { name: 'Resources folder', desc: 'Files offered by the + picker in Book and Movie forms.', control: { type: 'folder', key: 'resourcesFolder', defaultValue: D.resourcesFolder } },
           { name: 'Reflections folder', desc: 'Reflection rich-form notes.', control: { type: 'folder', key: 'reflectionsFolder', defaultValue: D.reflectionsFolder } },
           { name: 'Articles folder', desc: 'Article notes.', control: { type: 'folder', key: 'articlesFolder', defaultValue: D.articlesFolder } },
           { name: 'Tools folder', desc: 'Tool notes.', control: { type: 'folder', key: 'toolsFolder', defaultValue: D.toolsFolder } },
@@ -3690,6 +3952,19 @@ class HermesDashboardSettingTab extends PluginSettingTab {
         });
       });
 
+    new Setting(containerEl)
+      .setName('Memory environments')
+      .setDesc('Environment options for Memory modal/CLI (one per line or comma-separated). Default: desktop, mobile, server.')
+      .addTextArea((t) => {
+        t.setValue((this.plugin.settings.memoryEnvironments || ['desktop', 'mobile', 'server']).join('\n'));
+        t.inputEl.rows = 3;
+        t.inputEl.cols = 30;
+        t.onChange(async (v) => {
+          this.plugin.settings.memoryEnvironments = v.split(/[\n,]/).map(x => x.trim()).filter(Boolean);
+          await this.plugin.saveSettings();
+        });
+      });
+
     heading('Dashboard');
     new Setting(containerEl)
       .setName('Dashboard note')
@@ -3805,6 +4080,7 @@ class HermesDashboardPlugin extends Plugin {
     });
 
     this.addSettingTab(new HermesDashboardSettingTab(this.app, this));
+    this.setupMobileKeyboardViewport();
 
     // agent / automation entry point: obsidian://agentic-dashboard?...
     this.registerObsidianProtocolHandler(
@@ -3844,6 +4120,61 @@ class HermesDashboardPlugin extends Plugin {
 
   onunload() {
     // views are detached by Obsidian; nothing else to release
+  }
+
+  setupMobileKeyboardViewport() {
+    if (!Platform.isMobile) return;
+    const vv = window.visualViewport;
+    if (!vv) return;
+
+    const scrollFocusedIntoView = (delay = 80) => {
+      window.setTimeout(() => {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLElement)) return;
+        if (!el.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select')) return;
+        if (!el.closest('.hd-modal')) return;
+        try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+      }, delay);
+    };
+
+    const apply = () => {
+      const keyboard = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      document.body.style.setProperty('--hd-visible-height', `${vv.height}px`);
+      document.body.style.setProperty('--hd-visible-top', `${vv.offsetTop}px`);
+      document.body.style.setProperty('--hd-keyboard-inset', `${keyboard}px`);
+      if (keyboard > 0) scrollFocusedIntoView(60);
+    };
+
+    vv.addEventListener('resize', apply);
+    vv.addEventListener('scroll', apply);
+    window.addEventListener('resize', apply);
+    window.addEventListener('orientationchange', apply);
+    apply();
+    window.setTimeout(apply, 150);
+
+    this.register(() => {
+      vv.removeEventListener('resize', apply);
+      vv.removeEventListener('scroll', apply);
+      window.removeEventListener('resize', apply);
+      window.removeEventListener('orientationchange', apply);
+      document.body.style.removeProperty('--hd-visible-height');
+      document.body.style.removeProperty('--hd-visible-top');
+      document.body.style.removeProperty('--hd-keyboard-inset');
+    });
+
+    const onFocusIn = (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement)) return;
+      if (!el.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select')) return;
+      if (!el.closest('.hd-modal')) return;
+      window.setTimeout(() => {
+        if (document.activeElement === el) {
+          try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (_) {}
+        }
+      }, 300);
+    };
+    document.addEventListener('focusin', onFocusIn);
+    this.register(() => document.removeEventListener('focusin', onFocusIn));
   }
 
   async loadSettings() {
@@ -4042,50 +4373,65 @@ class HermesDashboardPlugin extends Plugin {
       return 'Agentic dashboard opened';
     });
 
-    reg('agentic-dashboard:add-task', "Append a task to a daily note ('today' by default)", {
-      text: flag('Task text', '<text>', true),
-      date: flag('Target date (YYYY-MM-DD, default today)', '<date>'),
-      priority: flag('high | medium | low', '<priority>'),
-      recurrence: flag("Recurrence rule, e.g. 'every week'", '<rule>'),
-    }, async (f) => {
-      const text = String(f.text || '').trim();
-      if (!text) return 'error: text=<task text> is required';
-      const dateStr = this.normalizeDate(f.date);
-      await this.addTaskToDaily(text, dateStr, {
-        priority: String(f.priority || '').trim().toLowerCase(),
-        recurrence: String(f.recurrence || '').trim(),
-      });
-      this.refreshViews(400);
-      return `Task added to ${dateStr}: ${text}`;
-    });
+    const CLI_HELP_MAP = [
+      'Agentic Dashboard CLI (button tree)',
+      'help/map: agentic-dashboard:help | agentic-dashboard:map',
+      'daily: daily:open [date=]  (open/render only - no edit command)',
+      'meeting: meeting:create title= [date= time= agenda= notes= decisions= actions=] | meeting:update path|query ...',
+      'tasks: task:create text= [date= priority= recurrence=] | task:update path|query|text ... | task:toggle path|text|line',
+      'briefing: briefing:create [name= date= time= repeat= cadence= agent= where= how= ...] | briefing:update path|query [name= date= time= repeat= ...]',
+      'thought: thought:create text= | thought:toggle-read path|query',
+      'idea: idea:create text= | idea:toggle-read path|query',
+      'chat: chat:participant:add|remove name= | chat:participant:list | chat:send from= to= message= [date=] | chat:read [date=]',
+      'book: book:create text= [author= status= body= files= folder=|subfolder=] | book:update path|query [files= ...]',
+      'movie: movie:create text= [source= status= body= files= folder=|subfolder=] | movie:update path|query [files= ...]',
+      'reflection: reflection:create text= [context= takeaway= folder=|subfolder=] | reflection:update path|query ...',
+      'todo: todo:create title= [items=] | todo:attach path|query to= | todo:update path|query ...',
+      'table: table:add path= [name= rows= cols=] | table:update path= [headers= rows= name=]',
+      'project: project:create title= [status= phase= folder= instructions= linked_artifacts= notes= tasks= table=] | project:update path|query ...',
+      'article: article:create text= tool= device= [source= source_type= summary= transcript= context_tags= instructions= folder=|subfolder=] | article:update path|query ...',
+      'tool: tool:create text= [tool= device= agent= prompt= article= instructions= notes= folder=|subfolder=] | tool:update path|query ...',
+      'skill: skill:create text= agent= [purpose= content= tool= article= prompt= folder=|subfolder=] | skill:update path|query ...',
+      'memory: memory:create text= agent= where= tool= skill= article= [when= notes= folder=|subfolder=] | memory:update path|query ...',
+      'prompt: prompt:create text= agent= content= [prompt_type= purpose= article= tool= memory= skill= folder=|subfolder=] | prompt:update path|query ...',
+    ].join('\n');
+    reg('agentic-dashboard:help', 'Show Agentic Dashboard CLI button tree', null, async () => CLI_HELP_MAP);
+    reg('agentic-dashboard:map', 'Show Agentic Dashboard CLI button tree (alias)', null, async () => CLI_HELP_MAP);
 
-    reg('agentic-dashboard:capture', 'Create a quick note or artifact in its configured folder', {
-      text: flag('Note text (used as title + body)', '<text>', true),
-      type: flag('thought | idea | reflection | to-watch | book | movie | article | tool | skill | memory | prompt | project', '<type>'),
-      context: flag('Reflection: context (\\n separated)', '<text>'),
-      takeaway: flag('Reflection: takeaway (\\n separated)', '<text>'),
-      source: flag('To watch: link or platform', '<text>'),
-      author: flag('Book: author', '<text>'),
-      status: flag('Book/status field', '<text>'),
-      body: flag('Notes body (\\n separated)', '<text>'),
-      agent: flag('Agent name tag (prompt/tool/skill/memory)', '<text>'),
-      prompt_type: flag('Prompt type: plan | build | debug | one-shot | guardrails | orchestration', '<type>'),
-      purpose: flag('Purpose / when to use (prompt/skill)', '<text>'),
-      content: flag('Prompt content or body content', '<text>'),
-      article: flag('Article workflow link (prompt)', '<path>'),
-      tool: flag('Tool workflow link (prompt)', '<path>'),
-      memory: flag('Memory workflow link (prompt)', '<path>'),
+
+    // Canonical create commands (frozen CLI map) — thin typed wrappers over captureToInbox.
+    const makeCaptureCreate = (cmdId, type, desc, extraFlags = {}) => reg(cmdId, desc, {
+      text: flag('Title/text', '<text>', true),
+      folder: flag('Subfolder under the configured folder (optional)', '<path>'),
+      subfolder: flag('Alias of folder', '<path>'),
+      ...extraFlags,
     }, async (f) => {
-      const text = String(f.text || '').trim();
-      if (!text) return 'error: text=<note text> is required';
-      const type = String(f.type || 'thought').trim() || 'thought';
+      const text = String(f.text || f.title || '').trim();
+      if (!text) return 'error: text=<text> is required';
       const file = await this.captureToInbox(type, text, f);
       this.refreshViews(400);
-      const folder = file?.parent?.path || this.settings.inboxFolder || 'Inbox';
-      return `Saved (${type}) to ${folder}: ${file?.path || text}`;
+      return `Created (${type}): ${file.path}`;
     });
+    makeCaptureCreate('agentic-dashboard:project:create', 'project', 'Create a project note (canonical)', { status: flag('Project status', '<status>'), phase: flag('Phase', '<text>'), folder: flag('Project subfolder', '<text>'), instructions: flag('Instructions/goal', '<text>'), linked_artifacts: flag('Linked artifacts/notes lines (\\n separated)', '<text>'), notes: flag('Notes', '<text>'), tasks: flag('Tasks lines', '<text>'), table: flag('Table lines', '<text>') });
 
-    reg('agentic-dashboard:chat', "Send a chat message to today's chat note (append-only)", {
+    // Canonical aliases for remaining command groups (frozen map)
+    reg('agentic-dashboard:meeting:create', 'Create a meeting note (canonical)', {
+      title: flag('Meeting title', '<title>', true),
+      date: flag('Meeting date (YYYY-MM-DD, default today)', '<date>'),
+      time: flag('Start time (HH:mm or HHmm)', '<time>'),
+      agenda: flag('Agenda points, one per line (\\n separated)', '<text>'),
+      notes: flag('Notes, one bullet per line (\\n separated)', '<text>'),
+      decisions: flag('Decisions, one bullet per line (\\n separated)', '<text>'),
+      actions: flag('Action items, one task per line (\\n separated)', '<text>'),
+    }, async (f) => { const title = String(f.title || '').trim(); if (!title) return 'error: title=<meeting title> is required'; await this.createMeeting(title, f.time, { date: f.date, agenda: f.agenda, notes: f.notes, decisions: f.decisions, actions: f.actions }); this.refreshViews(400); return `Meeting created: ${title}`; });
+
+    reg('agentic-dashboard:task:toggle', 'Toggle a task line in any note (canonical)', { text: flag('Text contained in the task', '<text>'), line: flag('Exact task line', '<line>'), path: flag('Vault path of the note', '<path>'), date: flag('Daily note date (YYYY-MM-DD)', '<date>'), index: flag('0-based match index when several tasks match', '<n>') }, async (f) => { if (!String(f.text || '').trim() && !String(f.line || '').trim()) return 'error: text=<task text> or line=<exact task line> is required'; const hit = await this.toggleTaskTarget(f); this.refreshViews(300); return `Task toggled (${hit.file.path}:${hit.index + 1}): ${cleanTaskText(hit.line)}`; });
+    reg('agentic-dashboard:task:update', 'Change a task (canonical)', { text: flag('Text contained in the task', '<text>'), line: flag('Exact task line', '<line>'), path: flag('Vault path of the note', '<path>'), date: flag('Daily note date (YYYY-MM-DD)', '<date>'), index: flag('0-based match index', '<n>'), 'new-text': flag('Replacement task text', '<text>'), status: flag('open | done | cancelled', '<status>'), due: flag('Due date (YYYY-MM-DD, or none)', '<date>'), scheduled: flag('Scheduled date (YYYY-MM-DD, or none)', '<date>'), start: flag('Start date (YYYY-MM-DD, or none)', '<date>'), priority: flag('high | medium | low | none', '<priority>'), recurrence: flag('Recurrence rule (or none)', '<rule>'), append: flag('Text to append', '<text>') }, async (f) => { if (!String(f.text || '').trim() && !String(f.line || '').trim() && !f.path && !f.date) return 'error: pass text=<task text> plus the change (new-text=, status=, due=, priority=…)'; const hit = await this.updateTaskTarget(f); this.refreshViews(300); return `Task updated (${hit.file.path}:${hit.index + 1}): ${cleanTaskText(hit.line)}`; });
+    reg('agentic-dashboard:todo:update', 'Edit a To Do note (canonical)', { path: flag('Vault path of the note', '<path>'), query: flag('Note name/text to match', '<query>'), 'new-title': flag('Rename note/title', '<title>'), status: flag('open | done', '<status>'), items: flag('Checklist items, one per line (\\n separated)', '<text>'), mode: flag('replace (default) or append checklist items', '<mode>') }, async (f) => { if (!f.path && !f.query) return 'error: path=<vault path> or query=<todo> is required'; const file = await this.updateTodo(f); this.refreshViews(300); return `Updated todo: ${file.path}`; });
+    reg('agentic-dashboard:meeting:update', 'Edit a meeting note (canonical)', { query: flag('Meeting name or text to match', '<query>'), path: flag('Vault path of the meeting note', '<path>'), 'new-title': flag('New meeting title', '<title>'), date: flag('New date (YYYY-MM-DD)', '<date>'), time: flag('New start time (HH:mm or HHmm)', '<time>'), agenda: flag('Agenda points, one per line (\\n separated)', '<text>'), notes: flag('Notes, one bullet per line (\\n separated)', '<text>'), decisions: flag('Decisions, one bullet per line (\\n separated)', '<text>'), actions: flag('Action items, one task per line (\\n separated)', '<text>'), mode: flag('replace (default) or append section content', '<mode>') }, async (f) => { if (!f.query && !f.path) return 'error: query=<meeting> or path=<vault path> is required'; const file = await this.updateMeeting(f); this.refreshViews(300); return `Meeting updated: ${file.path}`; });
+    reg('agentic-dashboard:project:update', 'Edit a project note (canonical)', { path: flag('Vault path of the note', '<path>'), query: flag('Note name/text to match', '<query>'), 'new-title': flag('Rename note/title', '<title>'), status: flag('Status', '<status>'), mode: flag('replace (default) or append sections', '<mode>'), phase: flag('phase', '<phase>'), instructions: flag('instructions lines (\\n separated)', '<text>'), links: flag('Linked artifacts lines (\\n separated)', '<text>'), linked_artifacts: flag('Alias of links', '<text>'), notes: flag('Notes lines (\\n separated)', '<text>'), tasks: flag('Tasks lines (\\n separated)', '<text>'), table: flag('Table lines (\\n separated)', '<text>') }, async (f) => { if (!f.path && !f.query) return 'error: path=<vault path> or query=<project> is required'; const file = await this.updateArtifactNote(f, 'project', ARTIFACT_SPECS.project); this.refreshViews(300); return `Updated project: ${file.path}`; });
+
+    reg('agentic-dashboard:chat:send', "Send a chat message to today's chat note (append-only) (canonical)", {
       from: flag('Sender name (must be registered in chatbox)', '<name>', true),
       to: flag('Recipient name or "To all"', '<name>', true),
       message: flag('Plain message text', '<text>', true),
@@ -4101,59 +4447,12 @@ class HermesDashboardPlugin extends Plugin {
       const res = await this.sendChatMessage({ from, to, message, dateStr });
       return `Chat message sent: ${res.file.path}`;
     });
+    reg('agentic-dashboard:chat:participant:add', 'Add a chatbox participant (canonical)', { name: flag('Participant name to add', '<name>', true) }, async (f) => { const name = String(f.name || '').trim(); if (!name) return 'error: name=<participant> is required'; const list = await this.addChatParticipant(name); return `Chat participants: ${list.join(', ')}`; });
+    reg('agentic-dashboard:chat:participant:remove', 'Remove a chatbox participant (canonical)', { name: flag('Participant name to remove', '<name>', true) }, async (f) => { const name = String(f.name || '').trim(); if (!name) return 'error: name=<participant> is required'; const list = await this.removeChatParticipant(name); return `Chat participants: ${list.join(', ')}`; });
+    reg('agentic-dashboard:chat:participant:list', 'List chatbox participants (canonical)', null, async () => { const list = this.getChatParticipants(); return `Chat participants: ${list.join(', ')}`; });
+    reg('agentic-dashboard:chat:read', 'Read the chat note for a date', { date: flag('Date (YYYY-MM-DD, default today)', '<date>') }, async (f) => { const res = await this.readNoteAction({ date: this.normalizeDate(f.date), type: 'chat' }); return JSON.stringify(res); });
 
-    reg('agentic-dashboard:chat-add-participant', 'Add a chatbox participant (case-insensitive, no duplicates)', {
-      name: flag('Participant name to add', '<name>', true),
-    }, async (f) => {
-      const name = String(f.name || '').trim();
-      if (!name) return 'error: name=<participant> is required';
-      const list = await this.addChatParticipant(name);
-      return `Chat participants: ${list.join(', ')}`;
-    });
 
-    reg('agentic-dashboard:chat-remove-participant', 'Remove a chatbox participant (case-insensitive)', {
-      name: flag('Participant name to remove', '<name>', true),
-    }, async (f) => {
-      const name = String(f.name || '').trim();
-      if (!name) return 'error: name=<participant> is required';
-      const list = await this.removeChatParticipant(name);
-      return `Chat participants: ${list.join(', ')}`;
-    });
-
-    reg('agentic-dashboard:chat-list-participants', 'List chatbox participants', null, async () => {
-      const list = this.getChatParticipants();
-      return `Chat participants: ${list.join(', ')}`;
-    });
-
-    reg('agentic-dashboard:meeting', 'Create a meeting note', {
-      title: flag('Meeting title', '<title>', true),
-      date: flag('Meeting date (YYYY-MM-DD, default today)', '<date>'),
-      time: flag('Start time (HH:mm or HHmm)', '<time>'),
-      agenda: flag('Agenda points, one per line (\\n separated)', '<text>'),
-      notes: flag('Notes, one bullet per line (\\n separated)', '<text>'),
-      decisions: flag('Decisions, one bullet per line (\\n separated)', '<text>'),
-      actions: flag('Action items, one task per line (\\n separated)', '<text>'),
-    }, async (f) => {
-      const title = String(f.title || '').trim();
-      if (!title) return 'error: title=<meeting title> is required';
-      await this.createMeeting(title, f.time, {
-        date: f.date,
-        agenda: f.agenda,
-        notes: f.notes,
-        decisions: f.decisions,
-        actions: f.actions,
-      });
-      this.refreshViews(400);
-      return `Meeting created: ${title}`;
-    });
-
-    reg('agentic-dashboard:new-daily', 'Create (if missing) and open a daily note', {
-      date: flag('Target date (YYYY-MM-DD, default today)', '<date>'),
-    }, async (f) => {
-      const dateStr = this.normalizeDate(f.date);
-      await this.openOrCreateDaily(dateStr);
-      return `Daily note ready: ${dateStr}`;
-    });
 
     const parseBool = (v, d = true) => { const s = String(v ?? '').trim().toLowerCase(); if (!s) return d; return !['false', '0', 'no', 'off'].includes(s); };
 
@@ -4197,7 +4496,7 @@ class HermesDashboardPlugin extends Plugin {
     };
 
     const tableFlags = {
-      path: flag('Target note path (required)', '<path>', true),
+      path: flag('Target note path', '<path>', true),
       name: flag('Table heading (optional)', '<text>'),
       rows: flag('Number of rows (default 3)', '<n>'),
       cols: flag('Number of columns (default 3)', '<n>'),
@@ -4227,7 +4526,11 @@ class HermesDashboardPlugin extends Plugin {
     };
 
     const briefingFlags = {
-      cadence: flag('daily | morning | evening | night', '<cadence>'),
+      name: flag('Briefing name (default <Cadence> Briefing)', '<text>'),
+      cadence: flag('daily | morning | evening | night | custom', '<cadence>'),
+      date: flag('Briefing date (YYYY-MM-DD, default today)', '<date>'),
+      time: flag('Briefing time (HH:mm)', '<time>'),
+      repeat: flag('Repeat rule (none/every day/every week/...)', '<rule>'),
       agent: flag('Agent name', '<text>'),
       where: flag('Where/how delivered', '<text>'),
       how: flag('Briefing style', '<text>'),
@@ -4240,7 +4543,11 @@ class HermesDashboardPlugin extends Plugin {
     };
     const runBriefingCli = async (f) => {
       const file = await this.createBriefingNote({
+        name: String(f.name || '').trim(),
         cadence: String(f.cadence || 'daily').trim().toLowerCase(),
+        date: String(f.date || '').trim(),
+        time: String(f.time || '').trim(),
+        repeat: String(f.repeat || '').trim(),
         agent: String(f.agent || '').trim(),
         where: String(f.where || '').trim(),
         how: String(f.how || '').trim(),
@@ -4272,123 +4579,21 @@ class HermesDashboardPlugin extends Plugin {
       return `Task note created: ${file.path}`;
     };
 
-    reg('agentic-dashboard:daily-briefing', 'Create a briefing note (daily/morning/evening/night) in Briefings folder', briefingFlags, runBriefingCli);
-    reg('agentic-dashboard:task', 'Create a task note in Tasks folder (schema: Tasks -> tasks folder)', taskFlags, runTaskCli);
-    reg('agentic-dashboard:todo', 'Create a To Do list note in To Do folder (internal tool, path-or-note workflow)', todoFlags, runTodoCli);
-    reg('agentic-dashboard:table-add', 'Add a markdown table to a target note (Table has no dedicated folder)', tableFlags, runTableCli);
-
-    // CLI aliases (Obsidian CLI resolves command name directly)
-    const aliasReg = (alias, target, description, flags, run) => reg(alias, `${description} (alias of ${target})`, flags, run);
-    aliasReg('agentic-dashboard:briefing', 'agentic-dashboard:daily-briefing', 'Create a briefing note', briefingFlags, runBriefingCli);
-    aliasReg('agentic-dashboard:create-task', 'agentic-dashboard:task', 'Create a task note in Tasks folder', taskFlags, runTaskCli);
-    aliasReg('agentic-dashboard:todo-list', 'agentic-dashboard:todo', 'Create a To Do list note', todoFlags, runTodoCli);
-    aliasReg('agentic-dashboard:add-todo', 'agentic-dashboard:todo', 'Create a To Do list note', todoFlags, runTodoCli);
-    aliasReg('agentic-dashboard:to-do', 'agentic-dashboard:todo', 'Create a To Do list note', todoFlags, runTodoCli);
-    aliasReg('agentic-dashboard:create-todo', 'agentic-dashboard:todo', 'Create a To Do list note', todoFlags, runTodoCli);
-    aliasReg('agentic-dashboard:add-table', 'agentic-dashboard:table-add', 'Add a markdown table to a target note', tableFlags, runTableCli);
-    aliasReg('agentic-dashboard:table', 'agentic-dashboard:table-add', 'Add a markdown table to a target note', tableFlags, runTableCli);
-
-    reg('agentic-dashboard:open-note', 'Open a note by exact vault path', {
-      path: flag('Vault path, e.g. folder/note.md', '<path>', true),
+    // Canonical create commands without a dedicated button (frozen CLI map).
+    reg('agentic-dashboard:briefing:create', 'Create a briefing note (daily/morning/evening/night) in Briefings folder', briefingFlags, runBriefingCli);
+    reg('agentic-dashboard:task:create', 'Create a task note in Tasks folder (schema: Tasks -> tasks folder)', taskFlags, runTaskCli);
+    reg('agentic-dashboard:todo:create', 'Create a To Do list note in To Do folder (internal tool, path-or-note workflow)', todoFlags, runTodoCli);
+    reg('agentic-dashboard:table:add', 'Add a markdown table to a target note (Table has no dedicated folder)', tableFlags, runTableCli);
+    reg('agentic-dashboard:daily:open', 'Create (if missing) and open a daily note', {
+      date: flag('Target date (YYYY-MM-DD, default today)', '<date>'),
     }, async (f) => {
-      const p = String(f.path || '').trim();
-      if (!p) return 'error: path=<vault path> is required';
-      const file = this.app.vault.getAbstractFileByPath(p);
-      if (file instanceof TFile && file.extension === 'md') {
-        await this.app.workspace.getLeaf('tab').openFile(file);
-        return `Opened ${file.path}`;
-      }
-      return this.findAndOpenNote(p) || '';
+      const dateStr = this.normalizeDate(f.date);
+      await this.openOrCreateDaily(dateStr);
+      return `Daily note ready: ${dateStr}`;
     });
 
-    reg('agentic-dashboard:find-note', 'Find a note by name and open the best match', {
-      query: flag('Search text matched against note names', '<query>', true),
-    }, async (f) => {
-      const q = String(f.query || '').trim();
-      if (!q) return 'error: query=<search text> is required';
-      this.findAndOpenNote(q);
-      return `Searched for: ${q}`;
-    });
 
-    reg('agentic-dashboard:read-note', 'Read a note (read-only). Returns content; for chat notes also parsed messages. date requires type=chat|daily to avoid ambiguity.', {
-      path: flag('Vault path, e.g. Chat/2026-11-30.md', '<path>'),
-      query: flag('Note name/text to match', '<query>'),
-      date: flag('Date (YYYY-MM-DD) with type=chat|daily', '<date>'),
-      type: flag('chat | daily (required when using date)', '<type>'),
-    }, async (f) => {
-      const res = await this.readNoteAction(f);
-      return JSON.stringify(res);
-    });
 
-    reg('agentic-dashboard:toggle-task', 'Toggle a task line in any note', {
-      text: flag('Text contained in the task', '<text>'),
-      line: flag('Exact task line', '<line>'),
-      path: flag('Vault path of the note', '<path>'),
-      date: flag('Daily note date (YYYY-MM-DD)', '<date>'),
-      index: flag('0-based match index when several tasks match', '<n>'),
-    }, async (f) => {
-      if (!String(f.text || '').trim() && !String(f.line || '').trim()) {
-        return 'error: text=<task text> or line=<exact task line> is required';
-      }
-      const hit = await this.toggleTaskTarget(f);
-      this.refreshViews(300);
-      return `Task toggled (${hit.file.path}:${hit.index + 1}): ${cleanTaskText(hit.line)}`;
-    });
-
-    reg('agentic-dashboard:update-task', 'Change a task: text, status, dates, priority or repeat', {
-      text: flag('Text contained in the task', '<text>'),
-      line: flag('Exact task line', '<line>'),
-      path: flag('Vault path of the note', '<path>'),
-      date: flag('Daily note date (YYYY-MM-DD)', '<date>'),
-      index: flag('0-based match index when several tasks match', '<n>'),
-      'new-text': flag('Replacement task text', '<text>'),
-      status: flag('open | done | cancelled', '<status>'),
-      due: flag('Due date (YYYY-MM-DD, or none to clear)', '<date>'),
-      scheduled: flag('Scheduled date (YYYY-MM-DD, or none)', '<date>'),
-      start: flag('Start date (YYYY-MM-DD, or none)', '<date>'),
-      priority: flag('high | medium | low | none', '<priority>'),
-      recurrence: flag("Recurrence rule (or none to clear)", '<rule>'),
-      append: flag('Text to append to the task body', '<text>'),
-    }, async (f) => {
-      if (!String(f.text || '').trim() && !String(f.line || '').trim() && !f.path && !f.date) {
-        return 'error: pass text=<task text> plus the change (new-text=, status=, due=, priority=…)';
-      }
-      const hit = await this.updateTaskTarget(f);
-      this.refreshViews(300);
-      return `Task updated (${hit.file.path}:${hit.index + 1}): ${cleanTaskText(hit.line)}`;
-    });
-
-    reg('agentic-dashboard:update-meeting', 'Edit a meeting note: title, date, time, agenda, notes, decisions, actions', {
-      query: flag('Meeting name or text to match', '<query>'),
-      path: flag('Vault path of the meeting note', '<path>'),
-      'new-title': flag('New meeting title', '<title>'),
-      date: flag('New date (YYYY-MM-DD)', '<date>'),
-      time: flag('New start time (HH:mm or HHmm)', '<time>'),
-      agenda: flag('Agenda points, one per line (\\n separated)', '<text>'),
-      notes: flag('Notes, one bullet per line (\\n separated)', '<text>'),
-      decisions: flag('Decisions, one bullet per line (\\n separated)', '<text>'),
-      actions: flag('Action items, one task per line (\\n separated)', '<text>'),
-      mode: flag('replace (default) or append section content', '<mode>'),
-    }, async (f) => {
-      if (!f.query && !f.path) return 'error: query=<meeting> or path=<vault path> is required';
-      const file = await this.updateMeeting(f);
-      this.refreshViews(300);
-      const mode = /^(append|merge|add)$/i.test(String(f.mode || '')) ? 'append' : 'replace';
-      const countLines = (v) => String(v || '').split(/\r?\n|\\n/).map((x) => x.trim()).filter(Boolean).length;
-      const parts = [];
-      if (f['new-title']) parts.push('title');
-      if (f.date) parts.push(`date=${this.normalizeDate(f.date)}`);
-      if (f.time) parts.push(`time=${this.normalizeTime(f.time, new Date())}`);
-      for (const k of ['agenda', 'notes', 'decisions']) {
-        if (f[k] !== undefined && f[k] !== null) parts.push(`${k}(${mode}, ${countLines(f[k])} line${countLines(f[k]) === 1 ? '' : 's'})`);
-      }
-      if (f.actions !== undefined && f.actions !== null) parts.push(`actions(${mode}, ${countLines(f.actions)} item${countLines(f.actions) === 1 ? '' : 's'})`);
-      const detail = parts.length ? ` [${mode}; ${parts.join(', ')}]` : '';
-      const hint = mode === 'append' && ['agenda', 'notes', 'decisions', 'actions'].some((k) => f[k] !== undefined && f[k] !== null)
-        ? ' (use mode=replace to overwrite sections)'
-        : '';
-      return `Meeting updated: ${file.path}${detail}${hint}`;
-    });
 
     const captureFlags = () => ({
       query: flag('Capture text to match', '<query>'),
@@ -4402,40 +4607,18 @@ class HermesDashboardPlugin extends Plugin {
       context: flag('Reflection: context lines (\\n separated)', '<text>'),
       takeaway: flag('Reflection: takeaway lines (\\n separated)', '<text>'),
       body: flag('Notes lines (\\n separated)', '<text>'),
+      files: flag('Book/Movie: vault file links, comma/newline separated (none to clear)', '<path>'),
       mode: flag('replace (default) or append section content', '<mode>'),
     });
-    reg('agentic-dashboard:update-capture', 'Edit a capture note (type from param/path/frontmatter)', captureFlags(), async (f) => {
-      if (!f.query && !f.path) return 'error: query=<capture> or path=<vault path> is required';
-      const file = await this.updateCapture(f, String(f.type || f.tag || '').trim());
-      this.refreshViews(300);
-      return `Updated capture: ${file.path}`;
-    });
-    for (const t of CAPTURE_TYPES) {
-      if (QUICK_CAPTURE_TYPES.some((q) => q.slug === t.slug)) continue;
-      reg(`agentic-dashboard:update-${t.slug}`, `Edit ${t.label} capture`, captureFlags(), async (f) => {
-        if (!f.query && !f.path) return `error: query=<${t.slug}> or path=<vault path> is required`;
-        const file = await this.updateCapture(f, t.slug);
-        this.refreshViews(300);
-        return `Updated ${t.slug}: ${file.path}`;
-      });
-    }
 
-    reg('agentic-dashboard:inbox-toggle-read', 'Toggle an Inbox capture read/unread (thought/idea)', {
-      path: flag('Vault path of the inbox note', '<path>'),
-      query: flag('Inbox note name/text to match', '<query>'),
-    }, async (f) => {
-      if (!f.path && !f.query) return 'error: path=<vault path> or query=<note> is required';
-      const folder = String(this.settings.inboxFolder || 'Inbox').trim().replace(/^\/+|\/+$/g, '') || 'Inbox';
-      const file = await this.findEntityNote(f, folder, '');
-      const before = (this.app.metadataCache.getFileCache(file)?.frontmatter?.read === true) ? 'read' : 'unread';
-      await this.toggleInboxRead(file.path);
-      this.refreshViews(250);
-      const after = before === 'read' ? 'unread' : 'read';
-      return `Inbox note ${after}: ${file.path}`;
-    });
 
     const artifactReg = (name, type, desc) => {
       const spec = ARTIFACT_SPECS[type];
+      const extra = {};
+      if (type === 'project') {
+        extra['linked_artifacts'] = flag('Linked artifacts/notes lines (\\n separated) (alias of links)', '<text>');
+        extra['linked-artifacts'] = flag('Alias of linked_artifacts', '<text>');
+      }
       reg(`agentic-dashboard:${name}`, desc, {
         path: flag('Vault path of the note', '<path>'),
         query: flag('Note name/text to match', '<query>'),
@@ -4444,6 +4627,7 @@ class HermesDashboardPlugin extends Plugin {
         mode: flag('replace (default) or append sections', '<mode>'),
         ...Object.fromEntries(spec.fmKeys.filter(k => k !== 'status').map(k => [k, flag(`${k}`, `<${k}>`)])),
         ...Object.fromEntries(spec.sectionKeys.map(([k]) => [k, flag(`${k} lines (\\n separated)`, '<text>')])),
+        ...extra,
       }, async (f) => {
         if (!f.path && !f.query) return `error: path=<vault path> or query=<${type}> is required`;
         const file = await this.updateArtifactNote(f, type, spec);
@@ -4451,28 +4635,122 @@ class HermesDashboardPlugin extends Plugin {
         return `Updated ${type}: ${file.path}`;
       });
     };
-    artifactReg('update-tool', 'tool', 'Edit a Tool note (execution record)');
-    artifactReg('update-skill', 'skill', 'Edit a Skill note (reusable procedure)');
-    artifactReg('update-memory', 'memory', 'Edit a Memory note (successful works record)');
-    artifactReg('update-prompt', 'prompt', 'Edit a Prompt note');
-    artifactReg('update-project', 'project', 'Edit a Project note');
-    reg('agentic-dashboard:update-todo', 'Edit a To Do note (status, title, checklist items)', {
-      path: flag('Vault path of the note', '<path>'),
-      query: flag('Note name/text to match', '<query>'),
-      'new-title': flag('Rename note/title', '<title>'),
-      status: flag('open | done', '<status>'),
-      items: flag('Checklist items, one per line (\\n separated)', '<text>'),
-      mode: flag('replace (default) or append checklist items', '<mode>'),
+
+    // ------------------------------------------------------------
+    // Canonical per-button CLI tree (2026-12-10).
+    // Each button gets its own namespace and create/update verbs.
+    // Legacy command IDs are removed; only canonical per-button IDs are registered.
+    // ------------------------------------------------------------
+
+    // Capture-backed buttons: thought, idea, book, movie, reflection, article.
+    makeCaptureCreate('agentic-dashboard:thought:create', 'thought', 'Create a Thought note in the Inbox');
+    makeCaptureCreate('agentic-dashboard:idea:create', 'idea', 'Create an Idea note in the Inbox');
+    makeCaptureCreate('agentic-dashboard:book:create', 'book', 'Create a Book note', { author: flag('Author', '<text>'), status: flag('Book status', '<text>'), body: flag('Notes', '<text>'), files: flag('Vault file links, comma/newline separated', '<path>') });
+    makeCaptureCreate('agentic-dashboard:movie:create', 'movie', 'Create a Movie note', { source: flag('Source/link', '<text>'), status: flag('Status', '<text>'), body: flag('Notes', '<text>'), files: flag('Vault file links, comma/newline separated', '<path>') });
+    makeCaptureCreate('agentic-dashboard:reflection:create', 'reflection', 'Create a Reflection note', { context: flag('Context (\\n separated)', '<text>'), takeaway: flag('Takeaway (\\n separated)', '<text>') });
+    makeCaptureCreate('agentic-dashboard:article:create', 'article', 'Create an Article note', { tool: flag('Tool note link (required)', '<path>'), device: flag('Device (required)', '<text>'), source: flag('Source', '<text>'), source_type: flag('Source type', '<text>'), summary: flag('Summary', '<text>'), transcript: flag('Transcript', '<text>'), context_tags: flag('Context tags', '<text>'), instructions: flag('Instructions', '<text>') });
+    makeCaptureCreate('agentic-dashboard:tool:create', 'tool', 'Create a Tool note', { tool: flag('Tool name', '<text>'), device: flag('Device', '<text>'), agent: flag('Agent', '<text>'), prompt: flag('Prompt link', '<path>'), article: flag('Article link', '<path>'), instructions: flag('Instructions', '<text>'), notes: flag('Notes', '<text>') });
+    makeCaptureCreate('agentic-dashboard:skill:create', 'skill', 'Create a Skill note', { agent: flag('Agent (required)', '<text>'), purpose: flag('Purpose', '<text>'), content: flag('Steps/content', '<text>'), tool: flag('Tool link', '<path>'), article: flag('Article link', '<path>'), prompt: flag('Prompt link', '<path>') });
+    makeCaptureCreate('agentic-dashboard:memory:create', 'memory', 'Create a Memory note', { agent: flag('Agent (required)', '<text>'), where: flag('Where (required)', '<text>'), tool: flag('Tool link (required)', '<path>'), skill: flag('Skill link (required)', '<path>'), article: flag('Article link (required)', '<path>'), when: flag('When (YYYY-MM-DD)', '<date>'), notes: flag('Outcome/notes', '<text>') });
+    makeCaptureCreate('agentic-dashboard:prompt:create', 'prompt', 'Create a Prompt note', { agent: flag('Agent', '<text>'), prompt_type: flag('Prompt type', '<text>'), purpose: flag('Purpose', '<text>'), content: flag('Prompt content (required)', '<text>'), article: flag('Article link', '<path>'), tool: flag('Tool link', '<path>'), memory: flag('Memory link', '<path>'), skill: flag('Skill link', '<path>') });
+
+    // Capture-backed update buttons.
+    const registerCaptureUpdate = (id, type, desc) => reg(id, desc, captureFlags(), async (f) => {
+      if (!f.query && !f.path) return `error: query=<${type}> or path=<vault path> is required`;
+      const file = await this.updateCapture(f, type);
+      this.refreshViews(300);
+      return `Updated ${type}: ${file.path}`;
+    });
+    registerCaptureUpdate('agentic-dashboard:book:update', 'book', 'Edit a Book note');
+    registerCaptureUpdate('agentic-dashboard:movie:update', 'movie', 'Edit a Movie note');
+    registerCaptureUpdate('agentic-dashboard:reflection:update', 'reflection', 'Edit a Reflection note');
+    reg('agentic-dashboard:article:update', 'Edit an Article note', {
+      path: flag('Vault path of the article note', '<path>'),
+      query: flag('Article name/text to match', '<query>'),
+      'new-title': flag('Rename title (H1)', '<title>'),
+      text: flag('New title (alias of new-title)', '<title>'),
+      status: flag('Status', '<status>'),
+      date: flag('Date (YYYY-MM-DD)', '<date>'),
+      time: flag('Time (HH:mm)', '<time>'),
+      tool: flag('Tool note link(s), comma/newline separated (required)', '<path>'),
+      device: flag('Device (required)', '<desktop|mobile|iphone|ipad|server|other>'),
+      source_type: flag('Source type', '<web|youtube|bilibili|pdf|book|other>'),
+      source: flag('Source URL / path', '<text>'),
+      summary: flag('Agent summary', '<text>'),
+      transcript: flag('Content / Transcript', '<text>'),
+      content: flag('Alias of transcript', '<text>'),
+      context_tags: flag('Context tags, comma separated', '<text>'),
+      instructions: flag('Instructions / Workflow', '<text>'),
+    }, async (f) => {
+      if (!f.path && !f.query) return 'error: path=<vault path> or query=<article> is required';
+      const file = await this.updateArticleNote(f);
+      this.refreshViews(300);
+      return `Updated article: ${file.path}`;
+    });
+
+    // Artifact update buttons (Tool, Skill, Memory, Prompt).
+    artifactReg('tool:update', 'tool', 'Edit a Tool note');
+    artifactReg('skill:update', 'skill', 'Edit a Skill note');
+    artifactReg('memory:update', 'memory', 'Edit a Memory note');
+    artifactReg('prompt:update', 'prompt', 'Edit a Prompt note');
+
+    // Thought/Idea read-state buttons.
+    const inboxReadFlags = {
+      path: flag('Vault path of the Inbox note', '<path>'),
+      query: flag('Inbox note name/text to match', '<query>'),
+    };
+    const runInboxToggle = async (f) => {
+      if (!f.path && !f.query) return 'error: path=<vault path> or query=<note> is required';
+      const folder = String(this.settings.inboxFolder || 'Inbox').trim().replace(/^\/+|\/+$/g, '') || 'Inbox';
+      const file = await this.findEntityNote(f, folder, '');
+      await this.toggleInboxRead(file.path);
+      this.refreshViews(250);
+      return `Inbox note toggled: ${file.path}`;
+    };
+    reg('agentic-dashboard:thought:toggle-read', 'Toggle a Thought read/unread', inboxReadFlags, runInboxToggle);
+    reg('agentic-dashboard:idea:toggle-read', 'Toggle an Idea read/unread', inboxReadFlags, runInboxToggle);
+
+    // Briefing update.
+    reg('agentic-dashboard:briefing:update', 'Edit a briefing note', {
+      path: flag('Vault path of the briefing note', '<path>'),
+      query: flag('Briefing name/text to match', '<query>'),
+      ...briefingFlags,
+    }, async (f) => {
+      if (!f.path && !f.query) return 'error: path=<vault path> or query=<briefing> is required';
+      const file = await this.updateBriefingNote(f);
+      this.refreshViews(300);
+      return `Briefing updated: ${file.path}`;
+    });
+
+    // To Do attach (existing checklist note -> another note).
+    reg('agentic-dashboard:todo:attach', 'Attach an existing To Do note to a meeting, task, or note', {
+      path: flag('Vault path of the To Do note', '<path>'),
+      query: flag('To Do note name/text to match', '<query>'),
+      to: flag('Target note path to attach under ## To Do', '<path>', true),
     }, async (f) => {
       if (!f.path && !f.query) return 'error: path=<vault path> or query=<todo> is required';
-      const file = await this.updateTodo(f);
+      const folder = String(this.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '') || 'To Do';
+      const todoFile = await this.findEntityNote(f, folder, 'todo');
+      await this.attachTodoToNote(todoFile, String(f.to || '').trim());
       this.refreshViews(300);
-      return `Updated todo: ${file.path}`;
+      return `To Do attached: ${todoFile.path} -> ${f.to}`;
+    });
+
+    // Table update (replace the first table in a target note).
+    reg('agentic-dashboard:table:update', 'Replace the first markdown table in a note', {
+      path: flag('Vault path of the note', '<path>', true),
+      name: flag('Optional table heading', '<text>'),
+      headers: flag('Header cells, comma or | separated', '<text>'),
+      rows: flag('Body rows, one row per line with | separators', '<text>'),
+    }, async (f) => {
+      const file = await this.updateTableNote(f);
+      this.refreshViews(300);
+      return `Table updated: ${file.path}`;
     });
   }
 
-  /** Agents phrase actions differently (create-meeting, new_meeting, schedule meeting…). */
-  canonicalAction(raw) {
+  /** Normalize an incoming URI action to the canonical map (strict mode rejects old IDs). */
+  canonicalAction(raw, strict = false) {
     const key = String(raw || '')
       .toLowerCase()
       .trim()
@@ -4480,108 +4758,55 @@ class HermesDashboardPlugin extends Plugin {
       .replace(/[_\s]+/g, '-')
       .replace(/-+/g, '-')
       .replace(/^-+|-+$/g, '');
+    // Canonical URI actions only (frozen map). Old IDs and human-language aliases are not accepted.
     const aliases = {
-      'create-meeting': 'meeting',
-      'new-meeting': 'meeting',
-      'add-meeting': 'meeting',
-      'make-meeting': 'meeting',
-      'schedule-meeting': 'meeting',
-      'meeting-note': 'meeting',
-      'meetings': 'meeting',
-      'create-task': 'task',
-      'new-task': 'task',
-      'add-task-note': 'task',
-      'task-note': 'task',
-      'task': 'task',
-      'add-todo': 'todo',
-      'todo': 'todo',
-      'to-do': 'todo',
-      'todo-list': 'todo',
-      'create-todo': 'todo',
-      'daily-briefing': 'daily-briefing',
-      'briefing': 'daily-briefing',
-      'dailybriefing': 'daily-briefing',
-      'table-add': 'table-add',
-      'add-table': 'table-add',
-      'table': 'table-add',
-      'toggle-task': 'toggle-task',
-      'complete-task': 'toggle-task',
-      'done-task': 'toggle-task',
-      'check-task': 'toggle-task',
-      'uncheck-task': 'toggle-task',
-      'toggle': 'toggle-task',
-      'update-task': 'update-task',
-      'edit-task': 'update-task',
-      'modify-task': 'update-task',
-      'reschedule-task': 'update-task',
-      'reschedule': 'update-task',
-      'update-meeting': 'update-meeting',
-      'edit-meeting': 'update-meeting',
-      'modify-meeting': 'update-meeting',
-      'meeting-update': 'update-meeting',
-      'update-capture': 'update-capture',
-      'edit-capture': 'update-capture',
-      'inbox-toggle-read': 'inbox-toggle-read',
-      'toggle-inbox-read': 'inbox-toggle-read',
-      'inbox-read': 'inbox-toggle-read',
-      'mark-inbox-read': 'inbox-toggle-read',
-      'update-reflection': 'update-reflection',
-      'edit-reflection': 'update-reflection',
-      'update-to-watch': 'update-to-watch',
-      'edit-to-watch': 'update-to-watch',
-      'update-book': 'update-book',
-      'edit-book': 'update-book',
-      'update-movie': 'update-movie',
-      'edit-movie': 'update-movie',
-      'update-article': 'update-article',
-      'edit-article': 'update-article',
-      'update-tool': 'update-tool',
-      'edit-tool': 'update-tool',
-      'update-skill': 'update-skill',
-      'edit-skill': 'update-skill',
-      'update-memory': 'update-memory',
-      'edit-memory': 'update-memory',
-      'update-prompt': 'update-prompt',
-      'edit-prompt': 'update-prompt',
-      'update-project': 'update-project',
-      'edit-project': 'update-project',
-      'update-todo': 'update-todo',
-      'edit-todo': 'update-todo',
-      'todo-update': 'update-todo',
-      'quick-capture': 'capture',
-      'capture-note': 'capture',
-      'create-note': 'capture',
-      'new-note': 'capture',
-      'inbox': 'capture',
-      'note': 'capture',
-      'daily-note': 'new-daily',
-      'daily': 'new-daily',
-      'today': 'new-daily',
-      'open': 'open-note',
-      'note-open': 'open-note',
-      'read-note': 'read-note',
-      'note-read': 'read-note',
-      'readnote': 'read-note',
-      'get-note': 'read-note',
-      'find': 'find-note',
-      'search': 'find-note',
-      'dashboard': 'open-dashboard',
-      'home': 'open-dashboard',
-      'chat': 'chat',
-      'chat-send': 'chat',
-      'send-chat': 'chat',
-      'chatbox': 'chat',
-      'chat-add-participant': 'chat-add-participant',
-      'chat-participant-add': 'chat-add-participant',
-      'add-chat-participant': 'chat-add-participant',
-      'chat-remove-participant': 'chat-remove-participant',
-      'chat-participant-remove': 'chat-remove-participant',
-      'remove-chat-participant': 'chat-remove-participant',
-      'chat-list-participants': 'chat-list-participants',
-      'chat-participants': 'chat-list-participants',
-      'list-chat-participants': 'chat-list-participants',
+      'daily:open': 'new-daily',
+      'meeting:create': 'meeting',
+      'meeting:update': 'update-meeting',
+      'task:create': 'task',
+      'task:update': 'update-task',
+      'task:toggle': 'toggle-task',
+      'briefing:create': 'daily-briefing',
+      'briefing:update': 'update-briefing',
+      'thought:create': 'capture',
+      'thought:toggle-read': 'inbox-toggle-read',
+      'idea:create': 'capture',
+      'idea:toggle-read': 'inbox-toggle-read',
+      'chat:participant:add': 'chat-add-participant',
+      'chat:participant:remove': 'chat-remove-participant',
+      'chat:participant:list': 'chat-list-participants',
+      'chat:send': 'chat',
+      'chat:read': 'read-note',
+      'book:create': 'capture',
+      'book:update': 'update-book',
+      'movie:create': 'capture',
+      'movie:update': 'update-movie',
+      'reflection:create': 'capture',
+      'reflection:update': 'update-reflection',
+      'todo:create': 'todo',
+      'todo:attach': 'todo-attach',
+      'todo:update': 'update-todo',
+      'table:add': 'table-add',
+      'table:update': 'table-update',
+      'project:create': 'capture',
+      'project:update': 'update-project',
+      'article:create': 'capture',
+      'article:update': 'update-article',
+      'tool:create': 'capture',
+      'tool:update': 'update-tool',
+      'skill:create': 'capture',
+      'skill:update': 'update-skill',
+      'memory:create': 'capture',
+      'memory:update': 'update-memory',
+      'prompt:create': 'capture',
+      'prompt:update': 'update-prompt',
+      'help': 'help',
+      'map': 'help',
     };
-    return aliases[key] || key;
+    const resolved = aliases[key];
+    if (resolved) return resolved;
+    if (strict && key !== 'open-dashboard') return '__unknown__';
+    return key;
   }
 
   /** Case-insensitive param lookup; action/internal identifiers should not depend on caller casing. */
@@ -4640,7 +4865,8 @@ class HermesDashboardPlugin extends Plugin {
 
   async handleAgentAction(params) {
     const rawAction = this.intendedAction(params);
-    const action = this.canonicalAction(rawAction);
+    const explicitAction = this.pickParam(params, ['op', 'do', 'command', 'intent', 'mode']);
+    const action = this.canonicalAction(rawAction, Boolean(explicitAction));
     const text = this.pickParam(params, ['text', 'task', 'todo', 'body', 'content']);
     const title = this.pickParam(params, ['title', 'name', 'subject']) || text;
     const callbacks = this.callbackUrls(params);
@@ -4661,6 +4887,31 @@ class HermesDashboardPlugin extends Plugin {
           new Notice('Agentic dashboard opened ✓');
           result = { name: 'dashboard' };
           break;
+        case 'help': {
+          const help = [
+            'Agentic Dashboard CLI/URI map (button tree)',
+            'daily:open',
+            'meeting:create|meeting:update',
+            'task:create|task:update|task:toggle',
+            'briefing:create|briefing:update',
+            'thought:create|thought:toggle-read',
+            'idea:create|idea:toggle-read',
+            'chat:participant:add|remove|list|chat:send|chat:read',
+            'book:create|book:update',
+            'movie:create|movie:update',
+            'reflection:create|reflection:update',
+            'todo:create|todo:attach|todo:update',
+            'table:add|table:update',
+            'project:create|project:update',
+            'article:create|article:update',
+            'tool:create|tool:update',
+            'skill:create|skill:update',
+            'memory:create|memory:update',
+            'prompt:create|prompt:update',
+          ].join('\n');
+          result = { help };
+          break;
+        }
         case 'add-task': {
           if (!text) need('text=Buy milk (&date=YYYY-MM-DD &priority=high &recurrence=every week optional)');
           const dateStr = this.normalizeDate(this.pickParam(params, ['date', 'day', 'when']));
@@ -4675,8 +4926,14 @@ class HermesDashboardPlugin extends Plugin {
         }
         case 'capture': {
           if (!text) need('text=Idea about X (&type=thought|idea|reflection|to-watch|book|article)');
-          const type = String(this.getParam(params, 'type') || 'thought').trim() || 'thought';
-          const file = await this.captureToInbox(type, text, params);
+          const inferredType = ({
+            'thought:create': 'thought', 'idea:create': 'idea',
+            'book:create': 'book', 'movie:create': 'movie', 'reflection:create': 'reflection',
+            'article:create': 'article', 'tool:create': 'tool', 'skill:create': 'skill', 'memory:create': 'memory', 'prompt:create': 'prompt',
+            'project:create': 'project',
+          })[String(rawAction || '').toLowerCase().trim()] || '';
+          const type = inferredType || String(this.pickParam(params, ['type']) || 'thought').trim() || 'thought';
+          const file = await this.captureToInbox(type, text, { ...params, type });
           new Notice('Saved to inbox ✓');
           this.refreshViews(400);
           result = this.fileResult(file, { type: slugify(type) });
@@ -4764,7 +5021,9 @@ class HermesDashboardPlugin extends Plugin {
           const hasQuery = !!this.pickParam(params, ['query', 'q', 'search']);
           const hasDate = !!this.pickParam(params, ['date', 'day', 'when']);
           if (!hasPath && !hasQuery && !hasDate) need('path=<vault path> or query=<text> or date=YYYY-MM-DD&type=chat|daily');
-          result = await this.readNoteAction(params);
+          const p2 = { ...params };
+          if (String(rawAction || '').toLowerCase().trim() === 'chat:read' && !this.pickParam(p2, ['type', 'kind', 'folder'])) p2.type = 'chat';
+          result = await this.readNoteAction(p2);
           break;
         }
         case 'toggle-task': {
@@ -4835,12 +5094,21 @@ class HermesDashboardPlugin extends Plugin {
           result = this.fileResult(file, { type: 'todo' });
           break;
         }
+        case 'update-article': {
+          if (!this.pickParam(params, ['path', 'file', 'note', 'query', 'q', 'match', 'search', 'title', 'name', 'subject'])) {
+            need('query=<article> or path=<vault path> (&title=, tool=, device=, summary=… optional)');
+          }
+          const file = await this.updateArticleNote(params);
+          new Notice('Article updated ✓');
+          this.refreshViews(300);
+          result = this.fileResult(file, { type: 'article' });
+          break;
+        }
         case 'update-capture':
         case 'update-reflection':
         case 'update-to-watch':
         case 'update-book':
-        case 'update-movie':
-        case 'update-article': {
+        case 'update-movie': {
           if (!this.pickParam(params, ['path', 'file', 'note', 'query', 'q', 'match', 'search', 'title', 'name', 'subject'])) {
             need('query=<capture text> (&text=, body=, status=… optional)');
           }
@@ -4856,7 +5124,11 @@ class HermesDashboardPlugin extends Plugin {
         case 'daily-briefing': {
           const bool = (v, d = true) => { const s = String(v ?? '').trim().toLowerCase(); if (!s) return d; return !['false', '0', 'no', 'off'].includes(s); };
           const file = await this.createBriefingNote({
+            name: this.pickParam(params, ['name', 'title']),
             cadence: String(this.pickParam(params, ['cadence', 'type']) || 'daily').trim().toLowerCase(),
+            date: this.pickParam(params, ['date', 'day']),
+            time: this.pickParam(params, ['time', 'at']),
+            repeat: this.pickParam(params, ['repeat', 'recurrence']),
             agent: this.pickParam(params, ['agent']),
             where: this.pickParam(params, ['where']),
             how: this.pickParam(params, ['how', 'style']),
@@ -4942,13 +5214,42 @@ class HermesDashboardPlugin extends Plugin {
           result = this.fileResult(file, { appended: 'table' });
           break;
         }
+        case 'update-briefing': {
+          if (!this.pickParam(params, ['path', 'file', 'note', 'query', 'q', 'match', 'search', 'title', 'name', 'subject'])) {
+            need('query=<briefing> or path=<vault path> (&name=, date=, time=, repeat=… optional)');
+          }
+          const file = await this.updateBriefingNote(params);
+          new Notice('Briefing updated ✓');
+          this.refreshViews(300);
+          result = this.fileResult(file, { type: 'briefing' });
+          break;
+        }
+        case 'todo-attach': {
+          const target = this.pickParam(params, ['to', 'target', 'attach-to', 'attach_to']);
+          if (!target) need('path=<todo path> &to=<target note path>');
+          const folder = String(this.settings.todosFolder || 'To Do').trim().replace(/^\/+|\/+$/g, '') || 'To Do';
+          const todoFile = await this.findEntityNote(params, folder, '');
+          await this.attachTodoToNote(todoFile, target);
+          this.refreshViews(300);
+          result = this.fileResult(todoFile, { attachedTo: target });
+          break;
+        }
+        case 'table-update': {
+          if (!this.pickParam(params, ['path', 'file', 'note'])) need('path=<target note> (&name=, headers=, rows= optional)');
+          const file = await this.updateTableNote(params);
+          new Notice('Table updated ✓');
+          this.refreshViews(300);
+          result = this.fileResult(file, { type: 'table' });
+          break;
+        }
         default:
           throw Object.assign(
-            new Error(`Unknown action "${rawAction}". Use: open-dashboard, add-task, task, todo, update-todo, table-add, daily-briefing, chat, chat-add-participant, chat-remove-participant, chat-list-participants, toggle-task, update-task, capture, inbox-toggle-read, meeting, update-meeting, update-capture, update-reflection, update-to-watch, update-book, update-movie, update-article, update-tool, update-skill, update-memory, update-prompt, update-project, new-daily, open-note, read-note, find-note`),
+            new Error(`Unknown action "${rawAction}". Use: help|map, daily:open, meeting:create|meeting:update, task:create|task:update|task:toggle, briefing:create|briefing:update, thought:create|thought:toggle-read, idea:create|idea:toggle-read, chat:send|chat:participant:add|remove|list|chat:read, book:create|book:update, movie:create|movie:update, reflection:create|reflection:update, todo:create|todo:attach|todo:update, table:add|table:update, project:create|project:update, article:create|article:update, tool:create|tool:update, skill:create|skill:update, memory:create|memory:update, prompt:create|prompt:update`),
             { code: 'unknown_action' },
           );
       }
       await this.finishCallback(callbacks.success, { action, ...result });
+      return result;
     } catch (err) {
       const known = err && ['unknown_action', 'note_not_found', 'missing_parameter', 'invalid_parameter', 'task_not_found', 'ambiguous_match', 'ambiguous_target', 'match_not_found', 'no_change', 'type_mismatch'].includes(err.code);
       const message = known ? err.message : `action failed: ${err && err.message ? err.message : err}`;
@@ -4961,6 +5262,7 @@ class HermesDashboardPlugin extends Plugin {
         errorCode: (err && err.code) || 'action_failed',
         errorMessage: message,
       });
+      return { error: message, errorCode: (err && err.code) || 'action_failed' };
     }
   }
 
@@ -5546,6 +5848,50 @@ class HermesDashboardPlugin extends Plugin {
     return { file: hit.file, index: hit.index, line: newLine };
   }
 
+  /** Multi-note picker (folder-scoped by settings). Returns {getValues,setValues,clear}. */
+  createMultiNotePicker(container, { label, folderKey, defaultFolder = '', placeholder = 'Add note…', required = false, initial = [] } = {}) {
+    const row = container.createDiv({ cls: 'hd-form-row' });
+    row.createEl('label', { text: label });
+    const wrap = row.createDiv({ cls: 'hd-multi-pick' });
+    const selected = new Set();
+    const chips = wrap.createDiv({ cls: 'hd-chip-list' });
+    const addRow = wrap.createDiv({ cls: 'hd-inline-row' });
+    const sel = addRow.createEl('select', { cls: 'hd-input dropdown' });
+    const addBtn = addRow.createEl('button', { text: 'Add', attr: { type: 'button' } });
+    const folderPath = () => String(this.settings[folderKey] || defaultFolder || '').trim();
+    const refresh = () => {
+      sel.empty();
+      sel.createEl('option', { value: '', text: placeholder });
+      const folder = folderPath();
+      const files = folder ? this.markdownFilesIn(folder).sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, 200) : [];
+      files.forEach((f) => { if (!selected.has(f.path)) sel.createEl('option', { value: f.path, text: f.basename }); });
+    };
+    const render = () => {
+      chips.empty();
+      if (!selected.size) { chips.createSpan({ cls: 'hd-muted', text: 'No notes linked.' }); refresh(); return; }
+      [...selected].forEach((p) => {
+        const chip = chips.createSpan({ cls: 'hd-chip' });
+        chip.createSpan({ text: p.split('/').pop().replace(/\.md$/i, '') || p });
+        const rm = chip.createEl('button', { cls: 'hd-chip-x', text: '×', attr: { type: 'button', 'aria-label': 'Remove' } });
+        rm.addEventListener('click', (e) => { e.preventDefault(); selected.delete(p); render(); });
+      });
+      refresh();
+    };
+    const addSelected = () => { const v = sel.value; if (!v || selected.has(v)) return; selected.add(v); render(); };
+    addBtn.addEventListener('click', (e) => { e.preventDefault(); addSelected(); });
+    sel.addEventListener('change', () => addSelected());
+    const api = {
+      getValues: () => [...selected],
+      setValues: (vals) => { selected.clear(); parseLinkValues(vals).forEach((v) => selected.add(v)); render(); },
+      clear: () => { selected.clear(); render(); },
+      refresh,
+      required: !!required,
+      row,
+    };
+    api.setValues(initial);
+    return api;
+  }
+
   /** Resolve one entity note: exact path=, or the only folder match for query= (optionally tag-filtered). */
   /** Markdown files in a folder (or all, when folder is empty/omitted). Scoped to avoid full-vault enumeration where possible. */
   markdownFilesIn(folder) {
@@ -5557,6 +5903,72 @@ class HermesDashboardPlugin extends Plugin {
     const walk = (dir) => { for (const c of dir.children || []) { if (c instanceof TFolder) walk(c); else if (c instanceof TFile && c.extension === 'md') out.push(c); } };
     walk(root);
     return out;
+  }
+
+  /** All files (any extension) under a vault folder, recursive, newest first. */
+  filesInFolder(folder, cap = 500) {
+    const f = String(folder || '').trim().replace(/^\/+|\/+$/g, '');
+    if (!f) return [];
+    const root = this.app.vault.getAbstractFileByPath(f);
+    if (!(root instanceof TFolder)) return [];
+    const out = [];
+    const walk = (dir) => {
+      if (out.length >= cap) return;
+      for (const c of dir.children || []) {
+        if (out.length >= cap) return;
+        if (c instanceof TFolder) walk(c);
+        else if (c instanceof TFile) out.push(c);
+      }
+    };
+    walk(root);
+    return out.sort((a, b) => b.stat.mtime - a.stat.mtime).slice(0, cap);
+  }
+
+  /** `[[target]]` paths listed under a `## Attachments` section. */
+  readAttachmentLinks(raw) {
+    const out = [];
+    let inSec = false;
+    for (const line of String(raw || '').split(/\r?\n/)) {
+      const h = /^(#{1,6})\s+(.*)$/.exec(line);
+      if (h) { inSec = h[1].length === 2 && h[2].trim().toLowerCase() === 'attachments'; continue; }
+      if (!inSec) continue;
+      const m = /\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]/.exec(line);
+      if (m) out.push(m[1].trim());
+    }
+    return out;
+  }
+
+  /** Replace `## Attachments` with the given `[[links]]`; remove the section when the list is empty. */
+  async setNoteAttachments(fileOrPath, links) {
+    const file = typeof fileOrPath === 'string' ? this.app.vault.getAbstractFileByPath(fileOrPath) : fileOrPath;
+    if (!(file instanceof TFile)) return;
+    const wanted = (links || []).map((s) => String(s || '').trim()).filter(Boolean);
+    await this.app.vault.process(file, (raw) => {
+      const lines = String(raw).split(/\r?\n/);
+      let start = -1;
+      let level = 2;
+      let end = lines.length;
+      for (let i = 0; i < lines.length; i++) {
+        const m = /^(#{1,6})\s+(.*)$/.exec(lines[i]);
+        if (m && m[2].trim().toLowerCase() === 'attachments') { start = i; level = m[1].length; break; }
+      }
+      if (start === -1) {
+        if (!wanted.length) return raw;
+        const base = String(raw).replace(/\s+$/, '');
+        return `${base}\n\n## Attachments\n${wanted.join('\n')}\n`;
+      }
+      for (let i = start + 1; i < lines.length; i++) {
+        const m = /^(#{1,6})\s+/.exec(lines[i]);
+        if (m && m[1].length <= level) { end = i; break; }
+      }
+      if (!wanted.length) {
+        const merged = [...lines.slice(0, start), ...lines.slice(end)];
+        return merged.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+      }
+      const before = lines.slice(0, start + 1);
+      const after = lines.slice(end);
+      return [...before, ...wanted, '', ...after].join('\n').replace(/\n{3,}/g, '\n\n');
+    });
   }
 
   async findEntityNote(params, folder, tag) {
@@ -5602,8 +6014,9 @@ class HermesDashboardPlugin extends Plugin {
     }
     if (hits.length > 1) {
       hits.sort((a, b) => b.stat.mtime - a.stat.mtime);
+      const label = tag ? (tag.endsWith('s') ? tag : `${tag}s`) : 'notes';
       throw Object.assign(
-        new Error(`${hits.length} ${tag || 'notes'} match — pass path= or a longer query= (e.g. ${hits.slice(0, 3).map((f) => f.path).join(' | ')})`),
+        new Error(`${hits.length} ${label} match — pass path= or a longer query= (e.g. ${hits.slice(0, 3).map((f) => f.path).join(' | ')})`),
         { code: 'ambiguous_match' },
       );
     }
@@ -5822,14 +6235,14 @@ class HermesDashboardPlugin extends Plugin {
     const resolvedType = wantType || currentTag;
     if (QUICK_CAPTURE_TYPES.some((q) => q.slug === resolvedType)) {
       throw Object.assign(
-        new Error('Quick captures (thought/idea) are read/unread only. Use agentic-dashboard:inbox-toggle-read (path/query).'),
+        new Error('Quick captures (thought/idea) are read/unread only. Use agentic-dashboard:thought:toggle-read or agentic-dashboard:idea:toggle-read (path/query).'),
         { code: 'invalid_type' },
       );
     }
     const nonCapture = new Set(['todo', 'task', 'meeting', 'briefing', 'daily', 'table']);
     if (resolvedType && nonCapture.has(resolvedType)) {
       throw Object.assign(
-        new Error(`update-capture does not support type "${resolvedType}". Use the dedicated ${resolvedType} update command.`),
+        new Error(`the generic capture path does not support type "${resolvedType}". Use the dedicated ${resolvedType}:update command.`),
         { code: 'invalid_type' },
       );
     }
@@ -5904,9 +6317,25 @@ class HermesDashboardPlugin extends Plugin {
       raw = out === null ? this.appendSection(raw, heading, items(v)) : out;
       changed = true;
     }
+    const attachmentRaw = this.pickParam(p, ['files', 'attachments', 'file', 'attachment']);
+    let attachmentLinks = null;
+    if (attachmentRaw) {
+      const attachType = String(resolvedType || wantType || currentTag || '').trim().toLowerCase();
+      if (!['book', 'movie', 'to-watch'].includes(attachType)) {
+        throw Object.assign(new Error('files= attachments are supported for book/movie notes only'), { code: 'invalid_parameter' });
+      }
+      attachmentLinks = /^(none|clear|remove|-)$/i.test(attachmentRaw)
+        ? []
+        : [...new Set(attachmentRaw.split(/\r?\n|\\n|,/).map((x) => x.trim()).filter(Boolean).map((x) => {
+            const m = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/.exec(x);
+            return m ? m[1].trim() : x;
+          }).filter(Boolean))].map((p2) => `[[${p2}]]`);
+      if (!changed) raw = this.setFrontmatter(raw, 'updated', new Date().toISOString());
+      changed = true;
+    }
     if (!changed) {
       throw Object.assign(
-        new Error('Nothing to update — pass text=, type=, date=, time=, source=, author=, status=, context=, takeaway= or body='),
+        new Error('Nothing to update - pass text=, type=, date=, time=, source=, author=, status=, context=, takeaway=, body= or files='),
         { code: 'no_change' },
       );
     }
@@ -5917,8 +6346,11 @@ class HermesDashboardPlugin extends Plugin {
     const base = name;
     const finalSlugForFolder = slugify(wantType || currentTag || this.fmValue(raw, 'type') || this.fmValue(raw, 'tag') || '');
     const canonicalFolder = finalSlugForFolder ? await this.ensureVaultFolder(this.folderForType(finalSlugForFolder), (getTypeInfo(finalSlugForFolder) || {}).defaultFolder || 'Inbox') : (file.parent?.path || folder);
-    const destFolder = canonicalFolder || file.parent?.path || folder;
+    const parentPath = (file.parent?.path || '').replace(/\\/g, '/');
+    const inCanonicalTree = !!canonicalFolder && (parentPath === canonicalFolder || parentPath.startsWith(canonicalFolder + '/'));
+    const destFolder = inCanonicalTree ? parentPath : (canonicalFolder || parentPath || folder);
     const out = await this.renameEntityFile(file, destFolder, base);
+    if (attachmentLinks !== null) await this.setNoteAttachments(out, attachmentLinks);
     const finalSlug = slugify(wantType || currentTag || this.fmValue(raw, 'type') || this.fmValue(raw, 'tag') || '');
     const finalStatus = String(this.fmValue(raw, 'status') || '').trim().toLowerCase();
     const endedShowcase = new Set(['reflection', 'book', 'movie', 'to-watch']);
@@ -6005,33 +6437,50 @@ class HermesDashboardPlugin extends Plugin {
       changed = true;
     }
 
+    const linkKeys = new Set((spec.jsonKeys || []).filter((k) => !['agent','when','where'].includes(k)));
     for (const key of (spec.fmKeys || [])) {
       if (p[key] === undefined || p[key] === null) continue;
       const v = String(p[key]).trim();
       if (!v) continue;
       if (/^(none|clear|remove|-)$/i.test(v)) { raw = this.removeFrontmatterKey(raw, key); changed = true; continue; }
-      const val = (spec.jsonKeys || []).includes(key) ? JSON.stringify(v) : v;
+      let val;
+      if (linkKeys.has(key)) val = serializeLinkValues(v);
+      else if ((spec.jsonKeys || []).includes(key)) val = JSON.stringify(v);
+      else val = v;
       raw = this.setFrontmatter(raw, key, val);
       changed = true;
     }
 
+    const pickSectionParam = (key) => {
+      const candidates = [key];
+      if (key === 'links') candidates.push('linked_artifacts', 'linked-artifacts', 'linked_artifact', 'linked-artifact', 'artifacts');
+      if (key === 'instructions') candidates.push('goal', 'instruction');
+      for (const c of candidates) {
+        const v = this.pickParam(p, [c]);
+        if (v !== '') return v;
+        // allow explicit empty/clear via raw key presence
+        if (p[c] !== undefined && p[c] !== null && String(p[c]).trim() === '') return '';
+      }
+      return undefined;
+    };
     for (const [key, heading, asTasks, aliases] of (spec.sectionKeys || [])) {
-      if (p[key] === undefined || p[key] === null) continue;
-      const v = String(p[key]).trim();
+      const rawVal = pickSectionParam(key);
+      if (rawVal === undefined) continue;
+      const v = String(rawVal).trim();
       const clearing = /^(none|clear|remove|-)$/i.test(v);
       const lines = clearing ? [] : (v ? (asTasks ? items(v).map((x) => `- [ ] ${x}`) : items(v).map((x) => `- ${x}`)) : []);
       const headings = [heading, ...((Array.isArray(aliases) ? aliases : []).filter(Boolean))];
       let out = null;
-      for (const h of headings) { out = this.replaceSectionBody(raw, h, lines, clearing ? 'replace' : mode); if (out !== null) break; }
-      raw = out === null ? this.appendSection(raw, heading, lines) : out;
-      changed = true;
+      for (const h of headings) { out = this.replaceSectionBody(raw, h, lines, clearing ? 'replace' : mode); if (out !== null) { raw = out; changed = true; break; } }
+      if (out === null) { raw = this.appendSection(raw, heading, lines); changed = true; }
     }
     for (const mirror of (spec.mirrors || [])) {
       for (const [label, key] of Object.entries(mirror.fields || {})) {
         if (p[key] === undefined || p[key] === null) continue;
         const v = String(p[key]).trim();
         if (!v || /^(none|clear|remove|-)$/i.test(v)) continue;
-        const next = this.setSectionField(raw, [mirror.heading, ...(mirror.aliases || [])], label, v);
+        const display = linkKeys.has(key) ? formatLinkValues(v) : v;
+        const next = this.setSectionField(raw, [mirror.heading, ...(mirror.aliases || [])], label, display);
         if (next !== null && next !== raw) { raw = next; changed = true; }
       }
     }
@@ -6071,7 +6520,10 @@ class HermesDashboardPlugin extends Plugin {
     if (!this.fmValue(raw, 'created')) raw = this.setFrontmatter(raw, 'created', new Date().toISOString());
     await this.app.vault.modify(file, raw);
     const newTitle = title || sanitizeName(file.basename);
-    const out = await this.renameEntityFile(file, folder, newTitle);
+    const parentPath = (file.parent?.path || '').replace(/\\/g, '/');
+    const inCanonicalTree = !!folder && (parentPath === folder || parentPath.startsWith(folder + '/'));
+    const destFolder = inCanonicalTree ? parentPath : folder;
+    const out = await this.renameEntityFile(file, destFolder, newTitle);
     return out;
   }
 
@@ -6148,11 +6600,14 @@ class HermesDashboardPlugin extends Plugin {
 
   async createBriefingNote(opts = {}) {
     const now = new Date();
-    const dateStr = ymd(now);
+    const dateStr = String(opts.date || '').trim() || ymd(now);
+    const timeStr = String(opts.time || '').trim();
+    const repeat = String(opts.repeat || '').trim();
     const cadence = String(opts.cadence || 'daily').trim().toLowerCase();
     const label = cadence.charAt(0).toUpperCase() + cadence.slice(1);
+    const name = String(opts.name || '').trim() || `${label} Briefing`;
     const folder = await this.ensureVaultFolder(this.settings.dailyBriefingFolder || 'Daily Briefings', 'Daily Briefings');
-    const base = `${label} Briefing`;
+    const base = sanitizeName(name).slice(0, 120) || `${label} Briefing`;
     let path = `${folder}/${base}.md`;
     let i = 1;
     while (this.app.vault.getAbstractFileByPath(path)) path = `${folder}/${base} ${++i}.md`;
@@ -6170,6 +6625,8 @@ class HermesDashboardPlugin extends Plugin {
       'type: briefing',
       `cadence: ${cadence}`,
       `date: ${dateStr}`,
+      `time: ${JSON.stringify(timeStr)}`,
+      `repeat: ${JSON.stringify(repeat)}`,
       `agent: ${JSON.stringify(String(opts.agent || '').trim())}`,
       `where: ${JSON.stringify(String(opts.where || '').trim())}`,
       `how: ${JSON.stringify(String(opts.how || '').trim())}`,
@@ -6178,10 +6635,14 @@ class HermesDashboardPlugin extends Plugin {
       'tags: [briefing]',
       '---',
       '',
-      `# ${label} Briefing — ${dateStr}`,
+      `# ${name}`,
       '',
       '## Briefing setup',
+      `- Name: ${name}`,
       `- Cadence: ${label}`,
+      `- Date: ${dateStr}`,
+      `- Time: ${timeStr}`,
+      `- Repeat: ${repeat}`,
       `- Agent: ${String(opts.agent || '').trim()}`,
       `- How to brief: ${String(opts.how || '').trim()}`,
       `- Where: ${String(opts.where || '').trim()}`,
@@ -6210,8 +6671,186 @@ class HermesDashboardPlugin extends Plugin {
 
     const file = await this.app.vault.create(path, lines.join('\n'));
     await this.app.workspace.getLeaf(false).openFile(file);
-    new Notice('Briefing created ✓');
+    new Notice('Briefing created ?');
     this.refreshViews(400);
+    return file;
+  }
+
+  /** Update one briefing note from CLI/URI flags. */
+  async updateBriefingNote(f = {}) {
+    const folder = await this.ensureVaultFolder(this.settings.dailyBriefingFolder || 'Daily Briefings', 'Daily Briefings');
+    const file = await this.findEntityNote(f, folder, 'briefing');
+    const raw = await this.app.vault.read(file);
+    const unq = (v) => String(v || '').trim().replace(/^"(.*)"$/s, '$1').replace(/^'(.*)'$/s, '$1');
+    const get = (k) => unq(this.fmValue(raw, k));
+    const pick = (key, fallback = '') => (f[key] !== undefined && String(f[key]).trim() !== '' ? String(f[key]).trim() : fallback);
+    const name = (pick('name', '') || String(f['new-title'] || '').trim() || get('briefing_name') || get('name') || file.basename).trim();
+    const cadence = pick('cadence', get('cadence') || 'daily').toLowerCase();
+    const label = cadence.charAt(0).toUpperCase() + cadence.slice(1);
+    const dateVal = pick('date', get('date') || ymd(new Date()));
+    const timeVal = pick('time', get('time'));
+    const repeatVal = pick('repeat', get('repeat'));
+    const agent = pick('agent', get('agent'));
+    const where = pick('where', get('where'));
+    const how = pick('how', get('how'));
+    const bool = (v, d = true) => { const s = String(v ?? '').trim().toLowerCase(); if (!s) return d; return !['false', '0', 'no', 'off'].includes(s); };
+    const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const setFm = (src, k, v) => {
+      const re = new RegExp(`^${esc(k)}:\\s*.*$`, 'm');
+      return re.test(src) ? src.replace(re, `${k}: ${v}`) : src.replace(/^---\r?\n/, `---\n${k}: ${v}\n`);
+    };
+    const setSec = (src, heading, body) => {
+      const re = new RegExp(`(^## ${esc(heading)}\\s*\\r?\\n)([\\s\\S]*?)(?=^## |(?![\\s\\S]))`, 'm');
+      if (re.test(src)) return src.replace(re, `$1${body}\n\n`);
+      return src.replace(/\s*$/, `\n\n## ${heading}\n${body}\n`);
+    };
+    const removeSec = (src, heading) => src.replace(new RegExp(`^## ${esc(heading)}\\s*\\r?\\n[\\s\\S]*?(?=^## |(?![\\s\\S]))`, 'm'), '');
+    let next = raw;
+    next = setFm(next, 'cadence', label.toLowerCase());
+    next = setFm(next, 'briefing_name', JSON.stringify(name));
+    next = setFm(next, 'date', dateVal);
+    next = setFm(next, 'time', JSON.stringify(timeVal));
+    next = setFm(next, 'repeat', JSON.stringify(repeatVal));
+    next = setFm(next, 'agent', JSON.stringify(agent));
+    next = setFm(next, 'where', JSON.stringify(where));
+    next = setFm(next, 'how', JSON.stringify(how));
+    next = setFm(next, 'updated', new Date().toISOString());
+    next = next.replace(/^# .+$/m, `# ${name}`);
+    next = setSec(next, 'Briefing setup', `- Name: ${name}\n- Cadence: ${label}\n- Date: ${dateVal}\n- Time: ${timeVal}\n- Repeat: ${repeatVal}\n- Agent: ${agent}\n- How to brief: ${how}\n- Where: ${where}`);
+    if (f.summary !== undefined && !bool(f.summary, true)) next = removeSec(next, 'Summary');
+    if (f.project_status !== undefined && !bool(f.project_status, true)) next = removeSec(next, 'Project status');
+    if (f.reflection !== undefined && !bool(f.reflection, true)) next = removeSec(next, 'Reflection');
+    if (f.special_news !== undefined) {
+      const value = String(f.special_news || '').trim();
+      next = value ? setSec(next, 'Special news for user', value) : removeSec(next, 'Special news for user');
+    }
+    if (f.custom_reminder !== undefined) {
+      const value = String(f.custom_reminder || '').trim();
+      next = value ? setSec(next, 'Custom reminder', value) : removeSec(next, 'Custom reminder');
+    }
+    if (f.focus !== undefined) {
+      const value = String(f.focus || '').trim();
+      next = value ? setSec(next, 'Focus', value) : removeSec(next, 'Focus');
+    }
+    next = next.replace(/\n{3,}/g, '\n\n').replace(/\s*$/, '\n');
+    await this.app.vault.modify(file, next);
+    new Notice('Briefing updated');
+    this.refreshViews(300);
+    return file;
+  }
+
+  /** Update one Article note (canonical output) from CLI/URI flags. */
+  async updateArticleNote(f = {}) {
+    const folder = await this.ensureVaultFolder(this.settings.articlesFolder || 'Articles', 'Articles');
+    const file = await this.findEntityNote(f, folder, 'article');
+    const raw = await this.app.vault.read(file);
+    const fm = (raw.match(/^---\n([\s\S]*?)\n---/) || ['', ''])[1];
+    const fmGet = (k) => {
+      const m = String(fm || '').match(new RegExp('^' + k + ':\\s*(.*)$', 'm'));
+      if (!m) return '';
+      let v = m[1].trim();
+      if ((v.startsWith('"') && v.endsWith('"')) || (v.startsWith("'") && v.endsWith("'"))) {
+        try { v = JSON.parse(v); } catch { v = v.slice(1, -1); }
+      }
+      return String(v || '').trim();
+    };
+    const sec = (h) => {
+      const m = raw.match(new RegExp('^## ' + h + '\\s*\\n([\\s\\S]*?)(?=^## |(?![\\s\\S]))', 'm'));
+      return m ? m[1].trim() : '';
+    };
+    const pick = (key, fallback = '') => (f[key] !== undefined && String(f[key]).trim() !== '' ? String(f[key]).trim() : fallback);
+    const title = pick('new-title', pick('text', file.basename.replace(/^\d{4}-\d{2}-\d{2}\s+\d{6}\s+-\s+/, ''))).trim();
+    const toolRaw = f.tool !== undefined ? f.tool : fmGet('tool');
+    const toolVals = parseLinkValues(toolRaw);
+    const device = pick('device', fmGet('device'));
+    if (!toolVals.length) throw Object.assign(new Error('Tool is required (pass tool=<Tool note path>)'), { code: 'missing_parameter' });
+    if (!device) throw Object.assign(new Error('Device is required (pass device=<desktop|mobile|iphone|ipad|server|other>)'), { code: 'missing_parameter' });
+    const iso = new Date().toISOString();
+    const status = pick('status', fmGet('status') || 'captured');
+    const sourceType = pick('source_type', fmGet('source_type') || 'web');
+    const source = pick('source', fmGet('source'));
+    const summary = pick('summary', fmGet('summary'));
+    const transcript = pick('transcript', pick('content', sec('Content / Transcript')));
+    const instructions = pick('instructions', sec('Instructions / Workflow'));
+    const tagsRaw = f.context_tags !== undefined ? f.context_tags : fmGet('context_tags');
+    const contextTags = String(tagsRaw || '').replace(/^\[|\]$/g, '').split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+    const date = pick('date', fmGet('date') || ymd(new Date()));
+    const time = pick('time', fmGet('time'));
+    const created = fmGet('created') || iso;
+    const transcriptSource = fmGet('transcript_source');
+    const next = [
+      '---', 'type: article', `status: ${status}`, `tool: ${serializeLinkValues(toolVals)}`, `device: ${JSON.stringify(device)}`, `source_type: ${sourceType}`,
+      `created: ${created}`, `updated: ${iso}`, `date: ${date}`, `time: ${time}`,
+      `source: ${JSON.stringify(source)}`, `transcript_source: ${JSON.stringify(transcriptSource)}`, `summary: ${JSON.stringify(summary)}`,
+      `context_tags: [${contextTags.map((t) => JSON.stringify(String(t))).join(', ')}]`, 'tags: [article]', '---', '',
+      `# ${title}`, '', '## Source', `- Source type: ${sourceType}`, `- URL/Path: ${source}`, `- Tool: ${formatLinkValues(toolVals)}`, `- Device: ${device}`, '',
+      '## Instructions / Workflow', instructions, '',
+      '## Content / Transcript', transcript, '',
+      '## Agent Summary', `- Summary: ${summary}`, `- Context tags: ${contextTags.join(', ')}`, '- Key points:',
+      sec('Agent Summary').split('\n').filter((l) => /^-\s+/.test(l) && !/^- Summary:|^- Context tags:|^- Key points:/.test(l)).join('\n'), '',
+    ].join('\n').replace(/\n{3,}/g, '\n\n');
+    await this.app.vault.modify(file, next);
+    new Notice('Article updated');
+    this.refreshViews(300);
+    return file;
+  }
+
+  /** Replace the first markdown table in a note from CLI/URI flags. */
+  async updateTableNote(f = {}) {
+    const path = String(f.path || '').trim().replace(/\\/g, '/');
+    if (!path) throw Object.assign(new Error('path=<vault path> is required'), { code: 'missing_parameter' });
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile) || file.extension !== 'md') {
+      throw Object.assign(new Error(`target markdown note not found: ${path}`), { code: 'note_not_found' });
+    }
+    const raw = await this.app.vault.read(file);
+    const lines = raw.split(/\r?\n/);
+    const isRow = (line) => /^\s*\|.*\|\s*$/.test(line);
+    const isSep = (line) => /^\s*\|?\s*:?-{3,}/.test(line);
+    let start = -1;
+    for (let i = 0; i + 1 < lines.length; i++) {
+      if (isRow(lines[i]) && isSep(lines[i + 1])) { start = i; break; }
+    }
+    if (start < 0) throw Object.assign(new Error(`no markdown table found in: ${path}`), { code: 'match_not_found' });
+    let end = start;
+    while (end < lines.length && isRow(lines[end])) end++;
+    const cells = (line) => String(line).trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((v) => v.trim());
+    const splitList = (value) => {
+      const s = String(value || '').trim();
+      if (!s) return [];
+      return (s.includes('|') ? s.split('|') : s.split(',')).map((v) => v.trim()).filter((v, i, a) => v !== '' || (i > 0 && i < a.length - 1));
+    };
+    let headers = cells(lines[start]);
+    if (f.headers !== undefined && String(f.headers).trim()) headers = splitList(f.headers);
+    let rows = lines.slice(start + 2, end).map(cells).filter((row) => row.some((v) => v !== ''));
+    if (f.rows !== undefined && String(f.rows).trim()) {
+      rows = String(f.rows).split(/\r?\n/).map((line) => cells(line)).filter((row) => row.some((v) => v !== ''));
+    }
+    const width = Math.max(1, headers.length);
+    const pad = (row) => Array.from({ length: width }, (_, i) => row[i] || '');
+    headers = pad(headers);
+    rows = rows.map(pad);
+    const table = [
+      `| ${headers.join(' | ')} |`,
+      `| ${Array.from({ length: width }, () => '---').join(' | ')} |`,
+      ...rows.map((row) => `| ${row.join(' | ')} |`),
+    ].join('\n');
+    const before = lines.slice(0, start);
+    const tableName = String(f.name || '').trim();
+    if (tableName) {
+      let h = before.length - 1;
+      while (h >= 0 && !before[h].trim()) h--;
+      if (h >= 0 && /^#{1,6}\s+/.test(before[h])) before[h] = `## ${tableName}`;
+      else {
+        if (before.length && before[before.length - 1].trim()) before.push('');
+        before.push(`## ${tableName}`, '');
+      }
+    }
+    let next = [...before, table, ...lines.slice(end)].join('\n');
+    next = this.setFrontmatter(next, 'updated', new Date().toISOString());
+    await this.app.vault.modify(file, next);
+    new Notice('Table updated');
+    this.refreshViews(300);
     return file;
   }
 
@@ -6262,6 +6901,100 @@ class HermesDashboardPlugin extends Plugin {
       stack.push(...(cur.children || []));
     }
     return '';
+  }
+
+  /** List all subfolders under a vault folder (recursive, infinite depth). */
+  listSubfolders(folderPath) {
+    const base = String(folderPath || '').trim().replace(/^\/+|\/+$/g, '');
+    if (!base) return [];
+    const root = this.app.vault.getAbstractFileByPath(base);
+    if (!(root instanceof TFolder)) return [];
+    const out = [];
+    const walk = (dir) => {
+      for (const c of (dir.children || [])) {
+        if (!(c instanceof TFolder)) continue;
+        out.push(c.path);
+        walk(c);
+      }
+    };
+    walk(root);
+    return out.sort((a, b) => a.localeCompare(b));
+  }
+
+  /** Create a subfolder under a configured base folder (supports nested paths like A/B/C). Returns folder path. */
+  async createSubfolder(baseFolder, name) {
+    const base = String(baseFolder || '').trim().replace(/^\/+|\/+$/g, '');
+    const raw = String(name || '').trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!base) throw new Error('Base folder is required');
+    if (!raw) throw new Error('Subfolder name is required');
+    const parts = raw.split('/').map((p) => sanitizeName(p)).filter(Boolean);
+    if (!parts.length) throw new Error('Subfolder name is required');
+    const path = `${base}/${parts.join('/')}`;
+    const existing = await this.findVaultFolder(path);
+    if (existing) return existing;
+    await this.ensureVaultFolder(path, path);
+    return path;
+  }
+
+  /** Move a note file to a target folder (keeps filename). Returns moved TFile. */
+  async moveNoteToFolder(file, targetFolder) {
+    if (!(file instanceof TFile)) throw new Error('File not found');
+    const destFolder = String(targetFolder || '').trim().replace(/^\/+|\/+$/g, '');
+    if (!destFolder) throw new Error('Target folder is required');
+    await this.ensureVaultFolder(destFolder, destFolder);
+    const nextPath = `${destFolder}/${file.name}`;
+    if (file.path === nextPath) return file;
+    const existing = this.app.vault.getAbstractFileByPath(nextPath);
+    if (existing && existing.path !== file.path) throw new Error(`A file already exists at ${nextPath}`);
+    const oldPath = file.path;
+    if (this.app.fileManager?.renameFile) await this.app.fileManager.renameFile(file, nextPath);
+    else await this.app.vault.rename(file, nextPath);
+    const moved = this.app.vault.getAbstractFileByPath(nextPath);
+    if (!(moved instanceof TFile)) throw new Error(`Move failed: ${oldPath} -> ${nextPath}`);
+    return moved;
+  }
+
+  /** Build a subfolder picker + create controls for a modal. */
+  buildSubfolderControls(form, baseFolder, opts = {}) {
+    const rootLabel = opts.rootLabel || '(root folder)';
+    const label = opts.label || 'Folder / subfolder (optional)';
+    const subRow = form.createDiv({ cls: 'hd-form-row' });
+    subRow.createEl('label', { text: label });
+    const subPick = subRow.createEl('select', { cls: 'hd-input dropdown' });
+    const refreshSubfolders = (keep) => {
+      const current = keep ?? subPick.value;
+      subPick.innerHTML = '';
+      subPick.createEl('option', { value: '', text: rootLabel });
+      this.listSubfolders(baseFolder).forEach((p) => {
+        const rel = p.slice(String(baseFolder).replace(/^\/+|\/+$/g, '').length).replace(/^\/+/, '');
+        subPick.createEl('option', { value: rel, text: rel });
+      });
+      if ([...subPick.options].some((o) => o.value === current)) subPick.value = current;
+    };
+    refreshSubfolders('');
+
+    const newSubRow = form.createDiv({ cls: 'hd-form-row' });
+    newSubRow.createEl('label', { text: 'Create subfolder (infinite depth)' });
+    const newSubInline = newSubRow.createDiv({ cls: 'hd-inline-row' });
+    const newSubName = newSubInline.createEl('input', { cls: 'hd-input', attr: { type: 'text', placeholder: 'Name or path (e.g. A/B/C)' } });
+    const newSubBtn = newSubInline.createEl('button', { text: 'Create', attr: { type: 'button' } });
+    newSubBtn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      const n = String(newSubName.value || '').trim();
+      if (!n) { new Notice('Enter a subfolder name or path'); return; }
+      try {
+        const base = subPick.value ? `${String(baseFolder).replace(/^\/+|\/+$/g, '')}/${subPick.value}` : String(baseFolder).replace(/^\/+|\/+$/g, '');
+        const created = await this.createSubfolder(base, n);
+        const rel = created.slice(String(baseFolder).replace(/^\/+|\/+$/g, '').length).replace(/^\/+/, '');
+        newSubName.value = '';
+        refreshSubfolders(rel);
+        new Notice(`Subfolder ready: ${created}`);
+      } catch (err) {
+        console.error('[agentic-dashboard] create subfolder failed', err);
+        new Notice(`Agentic dashboard: ${err.message || 'could not create subfolder'}`);
+      }
+    });
+    return { subPick, newSubName, newSubBtn, refreshSubfolders, baseFolder: String(baseFolder).replace(/^\/+|\/+$/g, '') };
   }
 
   async ensureDailyNote(dateStr) {
@@ -6413,6 +7146,21 @@ class HermesDashboardPlugin extends Plugin {
     return this.getChatParticipants();
   }
 
+  getMemoryEnvironments() {
+    const raw = Array.isArray(this.settings.memoryEnvironments) ? this.settings.memoryEnvironments : [];
+    const out = [];
+    const seen = new Set();
+    for (const x of raw) {
+      const name = String(x || '').trim();
+      if (!name) continue;
+      const k = name.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(name);
+    }
+    return out.length ? out : ['desktop', 'mobile', 'server'];
+  }
+
   chatFilePathFor(dateStr) {
     return `${this.getChatFolder()}/${dateStr}.md`;
   }
@@ -6435,17 +7183,26 @@ class HermesDashboardPlugin extends Plugin {
   }
 
   normalizeChatTarget(to, from) {
-    const t = String(to || '').trim();
-    if (!t) return '';
-    if (t.toLowerCase() === 'to all' || t.toLowerCase() === 'all') return 'To all';
-    return t;
+    const raw = Array.isArray(to) ? to : String(to || '').split(/\r?\n|,/);
+    const items = raw.map((x) => String(x || '').trim()).filter(Boolean);
+    if (!items.length) return [];
+    if (items.some((t) => /^(to all|all|\*)$/i.test(t))) return ['To all'];
+    const out = [];
+    const seen = new Set();
+    for (const t of items) {
+      const k = t.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push(t);
+    }
+    return out;
   }
 
   async sendChatMessage({ from, to, message, dateStr } = {}) {
     const fromName = String(from || '').trim();
-    const toName = this.normalizeChatTarget(to, fromName);
+    const toTargets = this.normalizeChatTarget(to, fromName);
     const msg = String(message || '').replace(/\r?\n/g, ' ').trim();
-    if (!fromName || !toName || !msg) {
+    if (!fromName || !toTargets.length || !msg) {
       throw new Error('From, To, and message are required');
     }
     const registry = this.getChatParticipants();
@@ -6453,28 +7210,31 @@ class HermesDashboardPlugin extends Plugin {
     const fromCanon = matchName(fromName);
     if (!fromCanon) {
       throw Object.assign(
-        new Error(`Unknown chat participant "${fromName}". Register it first: agentic-dashboard:chat-add-participant name=${fromName}`),
+        new Error(`Unknown chat participant "${fromName}". Register it first: agentic-dashboard:chat:participant:add name=${fromName}`),
         { code: 'invalid_parameter' },
       );
     }
-    let toCanon = toName;
-    if (toName !== 'To all') {
-      const t = matchName(toName);
-      if (!t) {
-        throw Object.assign(
-          new Error(`Unknown chat participant "${toName}". Register it first or use to="To all"`),
-          { code: 'invalid_parameter' },
-        );
+    let toCanon = 'To all';
+    if (!(toTargets.length === 1 && toTargets[0] === 'To all')) {
+      const resolved = [];
+      for (const t of toTargets) {
+        const hit = matchName(t);
+        if (!hit) {
+          throw Object.assign(
+            new Error(`Unknown chat participant "${t}". Register it first or use to="To all"`),
+            { code: 'invalid_parameter' },
+          );
+        }
+        if (hit.toLowerCase() === fromCanon.toLowerCase()) continue;
+        if (!resolved.some((x) => x.toLowerCase() === hit.toLowerCase())) resolved.push(hit);
       }
-      toCanon = t;
-    }
-    if (toName === 'To all' && !this.getChatParticipants().some((x) => x.toLowerCase() !== fromName.toLowerCase())) {
-      // allow To all even with small registry; sender excluded semantically
+      if (!resolved.length) throw new Error('Select at least one recipient other than sender (or use To all)');
+      toCanon = resolved.join(', ');
     }
     const day = String(dateStr || ymd(new Date())).slice(0, 10);
     const file = await this.ensureChatNote(day);
     const now = new Date();
-    const entry = `- ${this.formatChatTime(now)} | **${fromCanon} → ${toCanon}**: ${msg}`;
+    const entry = `- ${this.formatChatTime(now)} | **${fromCanon} -> ${toCanon}**: ${msg}`;
     await this.app.vault.process(file, (content) => {
       let out = String(content || '');
       if (!/^## Messages\s*$/m.test(out)) out = out.replace(/\s*$/, '') + '\n\n## Messages\n';
@@ -6640,7 +7400,7 @@ class HermesDashboardPlugin extends Plugin {
       throw new Error('To Do is created from Dashboard Todo list / agentic-dashboard:todo (To Do folder inventory). Meeting/Task can attach existing To Do notes from that folder.');
     }
     if (info.slug === 'table' || type === 'table') {
-      throw new Error('Table is a target-note tool; use table-add to append a table to a note.');
+      throw new Error('Table is a target-note tool; use table:add to append a table to a note.');
     }
     if (info.slug === 'chat' || type === 'chat') {
       throw new Error('Chat is append-only; use agentic-dashboard:chat (from/to/message) or the dashboard Chat modal.');
@@ -6657,15 +7417,18 @@ class HermesDashboardPlugin extends Plugin {
     const timeStr = `${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
     const iso = now.toISOString();
     const name = sanitizeName(text).slice(0, 80) || type;
-    const folder = await this.ensureVaultFolder(this.folderForType(type), info.defaultFolder);
+    let folderBase = this.folderForType(type);
+    const folderOpt = String(o.folder || o.project_folder || o.subfolder || '').trim().replace(/^\/+|\/+$/g, '');
+    if (folderOpt) {
+      const root = String(folderBase || info.defaultFolder || '').trim().replace(/^\/+|\/+$/g, '');
+      folderBase = folderOpt.startsWith(root + '/') || folderOpt === root ? folderOpt : `${root}/${folderOpt}`;
+    }
+    const folder = await this.ensureVaultFolder(folderBase, info.defaultFolder);
     let path = `${folder}/${name}.md`;
     for (let n = 2; this.app.vault.getAbstractFileByPath(path); n++) path = `${folder}/${name} (${n}).md`;
     const paras = (v) => String(v || '').split(/\r?\n|\\n/).map((x) => x.trim()).filter(Boolean);
     const agent = String(o.agent || o.agent_name || '').trim();
     const reqLink = (val, label) => { const v = String(val || '').trim(); if (!v) throw new Error(`${label} is required (note link from settings folder)`); return v; };
-    if (['memory','skill','tool','prompt'].includes(info.slug)) {
-      if (!agent) throw new Error('Agent name is required');
-    }
     // Note-link fields are folder-specific note-selecting options (optional, not free-text).
     if (info.slug === 'prompt') { if (!String(o.content || o.prompt || '').trim()) throw new Error('Prompt content is required'); }
 
@@ -6778,8 +7541,10 @@ class HermesDashboardPlugin extends Plugin {
       ];
       dailyHeading = '## Movies';
     } else if (info.slug === 'article' || type === 'article') {
-      const tool = String(o.tool || 'other').trim();
-      const device = String(o.device || 'desktop').trim();
+      const tool = parseLinkValues(o.tool);
+      if (!tool.length) throw new Error('Tool is required for article capture (pass tool=<Tool note path>)');
+      const device = String(o.device || '').trim();
+      if (!device) throw new Error('Device is required for article capture (pass device=<desktop|mobile|iphone|ipad|server|other>)');
       const sourceType = String(o.source_type || 'web').trim();
       const source = String(o.source || '').trim();
       const summary = String(o.summary || '').trim();
@@ -6789,8 +7554,8 @@ class HermesDashboardPlugin extends Plugin {
         '---',
         'type: article',
         'status: captured',
-        `tool: ${tool}`,
-        `device: ${device}`,
+        `tool: ${serializeLinkValues(tool)}`,
+        `device: ${JSON.stringify(device)}`,
         `source_type: ${sourceType}`,
         `created: ${iso}`,
         `updated: ${iso}`,
@@ -6810,7 +7575,7 @@ class HermesDashboardPlugin extends Plugin {
         '## Source',
         `- Source type: ${sourceType}`,
         `- URL/Path: ${source}`,
-        `- Tool: ${tool}`,
+        `- Tool: ${formatLinkValues(tool)}`,
         `- Device: ${device}`,
         '',
         '## Instructions / Workflow',
@@ -6830,7 +7595,7 @@ class HermesDashboardPlugin extends Plugin {
       const tool = String(o.tool || 'other').trim();
       const device = String(o.device || 'desktop').trim();
       const article = String(o.article || o.target_article || o.target || '').trim();
-      const promptRef = String(o.prompt || '').trim();
+      const promptRef = parseLinkValues(o.prompt);
       const status = String(o.status || 'draft').trim();
       frontmatter = [
         '---',
@@ -6839,7 +7604,7 @@ class HermesDashboardPlugin extends Plugin {
         `tool: ${tool}`,
         `device: ${device}`,
         `agent: ${JSON.stringify(agent)}`,
-        `prompt: ${JSON.stringify(promptRef)}`,
+        `prompt: ${serializeLinkValues(promptRef)}`,
         `article: ${JSON.stringify(article)}`,
         `target_article: ${JSON.stringify(article)}`,
         `created: ${iso}`,
@@ -6855,7 +7620,7 @@ class HermesDashboardPlugin extends Plugin {
         '',
         '## Links',
         `- Agent: ${agent}`,
-        `- Prompt: ${promptRef}`,
+        `- Prompt: ${formatLinkValues(promptRef)}`,
         `- Article: ${article}`,
         '',
         '## Execution',
@@ -6872,17 +7637,18 @@ class HermesDashboardPlugin extends Plugin {
       ];
       dailyHeading = null;
     } else if (info.slug === 'skill') {
-      const promptRef = String(o.prompt || '').trim();
-      const toolRef = String(o.tool || o.tools || '').trim();
-      const articleRef = String(o.article || '').trim();
+      const promptRef = parseLinkValues(o.prompt);
+      const toolRef = parseLinkValues(o.tool || o.tools);
+      const articleRef = parseLinkValues(o.article);
+      if (articleRef.length && !toolRef.length) throw new Error('Skill linked to Article requires a Tool (pass tool=<Tool note path>)');
       frontmatter = [
         '---',
         'type: skill',
         `status: ${String(o.status || 'draft').trim()}`,
         `agent: ${JSON.stringify(agent)}`,
-        `prompt: ${JSON.stringify(promptRef)}`,
-        `tool: ${JSON.stringify(toolRef)}`,
-        `article: ${JSON.stringify(articleRef)}`,
+        `prompt: ${serializeLinkValues(promptRef)}`,
+        `tool: ${serializeLinkValues(toolRef)}`,
+        `article: ${serializeLinkValues(articleRef)}`,
         `created: ${iso}`,
         `updated: ${iso}`,
         `date: ${dateStr}`,
@@ -6896,9 +7662,9 @@ class HermesDashboardPlugin extends Plugin {
         '',
         '## Links',
         `- Agent: ${agent}`,
-        `- Prompt: ${promptRef}`,
-        `- Tool: ${toolRef}`,
-        `- Article: ${articleRef}`,
+        `- Prompt: ${formatLinkValues(promptRef)}`,
+        `- Tool: ${formatLinkValues(toolRef)}`,
+        `- Article: ${formatLinkValues(articleRef)}`,
         '',
         '## Purpose',
         String(o.purpose || '').trim(),
@@ -6921,19 +7687,25 @@ class HermesDashboardPlugin extends Plugin {
       ];
       dailyHeading = null;
     } else if (info.slug === 'memory') {
-      const skillRef = String(o.skill || '').trim();
-      const toolRef = String(o.tool_used || o.tool || '').trim();
-      const articleRef = String(o.article || '').trim();
+      const whereRef = String(o.where || '').trim();
+      const skillRef = parseLinkValues(o.skill);
+      const toolRef = parseLinkValues(o.tool_used || o.tool);
+      const articleRef = parseLinkValues(o.article);
+      if (!agent) throw new Error('Agent is required for memory capture (pass agent=<name>)');
+      if (!whereRef) throw new Error('Environment (where) is required for memory capture (pass where=<desktop|mobile|server>)');
+      if (!toolRef.length) throw new Error('Tool is required for memory capture (pass tool=<Tool note path>)');
+      if (!skillRef.length) throw new Error('Skill is required for memory capture (pass skill=<Skill note path>)');
+      if (!articleRef.length) throw new Error('Article is required for memory capture (pass article=<Article note path>)');
       frontmatter = [
         '---',
         'type: memory',
         `status: ${String(o.status || 'recorded').trim()}`,
         `agent: ${JSON.stringify(agent)}`,
         `when: ${JSON.stringify(String(o.when || dateStr).trim())}`,
-        `where: ${JSON.stringify(String(o.where || '').trim())}`,
-        `skill: ${JSON.stringify(skillRef)}`,
-        `tool_used: ${JSON.stringify(toolRef)}`,
-        `article: ${JSON.stringify(articleRef)}`,
+        `where: ${JSON.stringify(whereRef)}`,
+        `skill: ${serializeLinkValues(skillRef)}`,
+        `tool_used: ${serializeLinkValues(toolRef)}`,
+        `article: ${serializeLinkValues(articleRef)}`,
         `created: ${iso}`,
         `updated: ${iso}`,
         `date: ${dateStr}`,
@@ -6947,13 +7719,13 @@ class HermesDashboardPlugin extends Plugin {
         '',
         '## Links',
         `- Agent: ${agent}`,
-        `- Article: ${articleRef}`,
-        `- Skill: ${skillRef}`,
-        `- Tool: ${toolRef}`,
+        `- Article: ${formatLinkValues(articleRef)}`,
+        `- Skill: ${formatLinkValues(skillRef)}`,
+        `- Tool: ${formatLinkValues(toolRef)}`,
         '',
         '## When / Where',
         `- When: ${String(o.when || dateStr).trim()}`,
-        `- Where: ${String(o.where || '').trim()}`,
+        `- Where: ${whereRef}`,
         '',
         '## Outcome',
         String(o.outcome || o.notes || '').trim(),
@@ -6965,20 +7737,20 @@ class HermesDashboardPlugin extends Plugin {
       const purpose = String(o.purpose || '').trim();
       const promptContent = String(o.content || o.prompt || '').trim();
       const status = String(o.status || 'draft').trim();
-      const articleRef = String(o.article || '').trim();
-      const toolRef = String(o.tool || o.tools || '').trim();
-      const memoryRef = String(o.memory || o.memories || '').trim();
-      const skillRef = String(o.skill || '').trim();
+      const articleRef = parseLinkValues(o.article);
+      const toolRef = parseLinkValues(o.tool || o.tools);
+      const memoryRef = parseLinkValues(o.memory || o.memories);
+      const skillRef = parseLinkValues(o.skill);
       frontmatter = [
         '---',
         'type: prompt',
         `status: ${status}`,
         `prompt_type: ${promptType}`,
         `agent: ${JSON.stringify(agent)}`,
-        `article: ${JSON.stringify(articleRef)}`,
-        `tool: ${JSON.stringify(toolRef)}`,
-        `memory: ${JSON.stringify(memoryRef)}`,
-        `skill: ${JSON.stringify(skillRef)}`,
+        `article: ${serializeLinkValues(articleRef)}`,
+        `tool: ${serializeLinkValues(toolRef)}`,
+        `memory: ${serializeLinkValues(memoryRef)}`,
+        `skill: ${serializeLinkValues(skillRef)}`,
         `created: ${iso}`,
         `updated: ${iso}`,
         `date: ${dateStr}`,
@@ -6992,10 +7764,10 @@ class HermesDashboardPlugin extends Plugin {
         '',
         '## Links',
         `- Agent: ${agent}`,
-        `- Article: ${articleRef}`,
-        `- Tool: ${toolRef}`,
-        `- Memory: ${memoryRef}`,
-        `- Skill: ${skillRef}`,
+        `- Article: ${formatLinkValues(articleRef)}`,
+        `- Tool: ${formatLinkValues(toolRef)}`,
+        `- Memory: ${formatLinkValues(memoryRef)}`,
+        `- Skill: ${formatLinkValues(skillRef)}`,
         '',
         '## Metadata',
         `- Prompt type: ${promptType}`,
@@ -7013,7 +7785,7 @@ class HermesDashboardPlugin extends Plugin {
       const status = String(o.status || 'planning').trim();
       const phase = String(o.phase || '').trim();
       const instructions = String(o.instructions || '').trim();
-      const links = String(o.links || '').trim();
+      const links = String(o.links || o.linked_artifacts || o['linked-artifacts'] || o.linked_artifact || o['linked-artifact'] || '').trim();
       const notes = String(o.notes || '').trim();
       const tasks = String(o.tasks || '').trim();
       const table = String(o.table || '').trim();
@@ -7072,6 +7844,17 @@ class HermesDashboardPlugin extends Plugin {
 
     const content = [...frontmatter, ...body].join('\n');
     const file = await this.app.vault.create(path, content);
+    const attachmentRaw = o.files ?? o.attachments ?? o.file ?? o.attachment;
+    if ((info.slug === 'book' || info.slug === 'movie') && attachmentRaw !== undefined && attachmentRaw !== null && String(attachmentRaw).trim() !== '') {
+      const raw = String(attachmentRaw).trim();
+      const links = /^(none|clear|remove|-)$/i.test(raw)
+        ? []
+        : [...new Set(raw.split(/\r?\n|\\n|,/).map((x) => x.trim()).filter(Boolean).map((x) => {
+            const m = /^\[\[([^\]|#]+)(?:[|#][^\]]*)?\]\]$/.exec(x);
+            return m ? m[1].trim() : x;
+          }).filter(Boolean))].map((p) => `[[${p}]]`);
+      await this.setNoteAttachments(file, links);
+    }
     // Daily note showcase: only reflection, book, movie created/ended that day (via capture paths).
     const dailyShowcase = new Set(['reflection', 'book', 'movie', 'to-watch']);
     if (this.settings.linkNotes && dailyShowcase.has(info.slug || type)) {
