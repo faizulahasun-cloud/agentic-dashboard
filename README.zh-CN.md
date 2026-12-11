@@ -145,6 +145,19 @@
 
 Agentic Dashboard 通过 **Obsidian CLI** 和 **URI actions** 暴露相同的核心工作流。自动化时优先使用这些动作，而不是直接写 vault 文件。
 
+### Agent Skill（仓库目录 / GitHub 发布文件）
+
+本仓库包含 Agent Skill：`skill/agentic-dashboard-cli/`（Agent Skills 格式）。
+
+- `skill/agentic-dashboard-cli/SKILL.md` — 元数据 + 触发条件 + 必需工作流。
+- `skill/agentic-dashboard-cli/references/guardrails-and-gotchas.md` — 必需护栏（写入前先读）。
+- `skill/agentic-dashboard-cli/references/button-index.md` — 按钮/模板/命令映射。
+- `skill/agentic-dashboard-cli/references/cli-uri-commands.md` — 规范 CLI/URI 命令目录（可执行形式）。
+- `skill/agentic-dashboard-cli/references/command-examples.md` — 可复制示例。
+- `skill/agentic-dashboard-cli/assets/templates/` — 笔记模板。
+
+Skill 采用渐进式披露：先加载元数据，激活时加载 `SKILL.md`，仅在需要时加载 references/assets。优先使用 CLI/URI，而不是直接编辑文件，以保持插件校验、frontmatter/章节契约、链接/附件和日记联动一致。
+
 ### 规范 CLI（v1.9.8）
 
 需要 Obsidian 桌面端启用 **设置 -> General -> Command line interface**。使用 `vault="<name>"` 指定目标仓库。
