@@ -2,93 +2,95 @@
 
 [English](README.md) | 简体中文
 
-一个本地优先、面向 Agent 的 [Obsidian](https://obsidian.md) 每日仪表盘插件。Agentic Dashboard 将水晶玻璃风格仪表盘、结构化每日笔记、任务、会议、简报、收件箱捕获和可复用工作流工件整合在一起，并提供一等的 Obsidian CLI 与 `obsidian://` URI 自动化入口。
+一个本地优先、可由 Agent 驱动的 [Obsidian](https://obsidian.md) 日常仪表盘插件。Agentic Dashboard 将水晶玻璃风格仪表盘、结构化日记、任务、会议、简报、收件箱快捷记录、聊天和可复用工作流产物整合在一起，并提供一流的 Obsidian CLI 与 `obsidian://` URI 操作。
 
-**无需 Dataview。无需 Templater。无需其他插件。** 支持桌面端与移动端。
+**不需要 Dataview。不需要 Templater。不需要其他插件。** 支持桌面端与移动端。
 
 ![Agentic Dashboard](./images/preview.gif)
 
-## 功能概览
+## 你可以做什么
 
 ### 仪表盘
-- **Hero 视图** — 支持视频或封面图、实时时钟（12h/24h）、日期/周信息，以及可选天气芯片（Open-Meteo，无需 API Key）。
-- **概览卡片** — 今日任务、月历、Vault 统计、会议、最近笔记、收件箱。
-- **快速导航** — 从仪表盘直接创建/打开每日笔记、查找笔记、执行常用动作。
+- **Hero 视图** - 动画视频或海报图、实时钟表（12h/24h）、日期/周信息，以及可选天气（Open-Meteo，无需 API Key）。
+- **概览卡片** - 今日任务、月历、仓库统计、会议、最近笔记、收件箱和聊天。
+- **快速导航** - 打开日记、查找/打开笔记，并从同一位置进入各项操作。
 
-### 每日笔记（Journal 展示面）
-- 在 `Journal/YYYY-MM-DD.md` 创建或打开每日笔记。
-- 每日笔记使用规范模板，包含：`## Tasks`、`## Meetings`、`## To Do`、`## Reflections`、`## Books`、`## Movies`。
-- 每日笔记是**当天展示面**：展示当天创建/结束的相关条目（按当前工作流规则），源笔记仍是规范记录。
+### 日记（Journal 展示）
+- 通过 `daily:open` 打开或创建 `Journal/YYYY-MM-DD.md`。
+- 日记使用固定展示结构：`## Tasks`、`## Meetings`、`## To Do`、`## Reflections`、`## Books`、`## Movies`。
+- 日记是**当天展示页**：展示当天创建/完成的相关条目，源笔记仍是规范记录。
+- Daily note 按钮只负责打开/渲染日记；内容请直接在笔记中编辑。
 
-### Tasks（任务）
-- 将快速任务添加到每日笔记 `## Tasks`（兼容路径）。
-- 在 `Tasks` 文件夹创建独立任务笔记，支持日期、优先级、重复规则。
-- 通过 CLI/URI 切换任务完成状态；任务笔记 frontmatter 状态同步，重复任务会推进。
-- 更新任务文本、状态、优先级、到期/计划/开始日期、重复规则和追加内容。
+### 任务（Tasks）
+- 在 `Tasks` 文件夹中创建任务笔记（日期、优先级、重复规则）：`task:create`。
+- 更新任务文本、状态、优先级、截止日期、重复规则或追加文本：`task:update`。
+- 切换完成状态：`task:toggle`；重复任务会推进到下一次。
 
-### To Do（待办清单）
-- 在专用 `To Do` 文件夹创建 To Do 笔记。
-- 更新 To Do 状态、标题、清单项（`append` 或 `replace`）。
-- 完成时写入 `finished_date`；重新打开时清除。
-- **Task vs To Do：** Task = 计划/何时做；To Do = 清单/要做什么。
+### 待办清单（To Do）
+- 在 `To Do` 文件夹中创建待办笔记：`todo:create`。
+- 将已有 To Do 附加到会议/任务/笔记（与 UI 相同的 `## To Do` 链接流程）：`todo:attach`。
+- 更新待办清单内容：`todo:update`。
+- 完成时写入 `finished_date`，重新打开时清除。
 
-### Meetings（会议）
-- 创建会议笔记，支持日期/时间、议程、备注、决策、行动项。
-- 通过 `append` 或 `replace` 模式更新会议字段与章节。
-- 当天创建的会议会出现在每日展示面中。
+### 会议（Meetings）
+- 创建会议笔记（日期/时间、议程、笔记、决策、行动项）：`meeting:create`。
+- 更新会议字段和分节：`meeting:update`。
 
-### Daily Briefing（简报）
-- 在 `Daily Briefings` 中创建简报笔记，支持 cadence 及结构化字段（agent、where、how、summary、project_status、reflection、special_news、custom_reminder、focus）。
+### 日常简报（Daily Briefing）
+- 创建简报笔记（`Daily Briefings`）：`briefing:create`，支持名称/日期/时间/重复规则、agent、where/how、summary/project/reflection/special news 分节、自定义提醒和 focus。
+- 更新简报：`briefing:update`。
 
-### Inbox 快速捕获
-- 快速捕获 **Thought** 和 **Idea** 到 `Inbox`。
-- 快速捕获是 read/unread 收件箱项；通过 `inbox-toggle-read` 切换已读/未读。
-- Thought/Idea 不通过 thought/idea 更新命令作为富文本工件编辑。
+### 收件箱快捷记录
+- 快速保存 **Thought** 和 **Idea** 到 `Inbox`：`thought:create`、`idea:create`。
+- 快捷记录支持已读/未读切换：`thought:toggle-read`、`idea:toggle-read`。
+- Thought/Idea 没有仪表盘编辑表单；请直接编辑笔记。
 
-### Rich Captures（富表单捕获）
-- 创建并更新 **Reflection**、**Book**、**Movie**、**To Watch** 结构化笔记。
-- 富捕获更新支持状态和类型字段（如 takeaway、author、source）。
+### 富表单记录
+- 创建/更新 **Reflection**、**Book**、**Movie**。
+- Book/Movie 支持仓库文件附件（CLI/URI 使用 `files=`；UI 使用文件选择器）。附件以 `[[...]]` 链接保存在 `## Attachments`（仅链接，不复制）。`files=none` 清除附件。
+- 富表单支持文件夹/子文件夹选择，并可在保存时移动现有笔记。
 
-### Workflow Artifacts（工作流工件）
-- 创建并更新工件笔记：**Article**、**Tool**、**Skill**、**Memory**、**Prompt**、**Project**。
-- 面向 Agent 工作流设计：
-  - **Article** — 输出/结果笔记。
-  - **Tool** — 执行机制/使用的工具流程。
-  - **Skill** — 可复用步骤流程。
-  - **Memory** — 成功工作记录（何时、何地、用哪个 skill/tool/article，结果如何）。
-  - **Prompt** — 可复用提示词工件。
-  - **Project** — 项目枢纽/指令笔记。
+### 工作流产物
+- 创建/更新：**Article**、**Tool**、**Skill**、**Memory**、**Prompt**、**Project**。
+- Project/Book/Movie/Article/Tool/Skill/Memory/Prompt 的仪表盘表单支持子文件夹创建/选择；编辑时可移动笔记。
+- 产物链接字段使用规范 JSON 数组存储（兼容旧值读取），并在正文中渲染为 wiki 链接。
+- **Article** - 输出/结果笔记（需要 tool + device）。
+- **Tool** - 执行机制/工作流（可指定 agent）。
+- **Skill** - 可复用流程（当链接 Article 时需要 Tool）。
+- **Memory** - 成功经验记录（需要 agent、environment、tool、skill、article）。
+- **Prompt** - 可复用提示词（需要 agent 和 prompt 内容）。
+- **Project** - 项目枢纽/说明（状态/阶段/目标/关联产物/笔记/任务/表格）。
 
-### Table 工具
-- 将 Markdown 表格追加到目标笔记（`table-add`）。
-- Table 是目标笔记工具，不需要独立 Tables 文件夹。
+### 表格工具
+- 向目标笔记追加 Markdown 表格：`table:add`。
+- 替换目标笔记中的第一个表格：`table:update`。
+- Table 是目标笔记工具，不需要单独的 Tables 文件夹。
 
-### Chatbox（聊天框）
-- 通过专用仪表盘弹窗发送仅追加聊天消息（From、To、纯文本消息）。
-- 独立 Chatbox 注册表：参与者名称在 chatbox 设置/弹窗中管理（不复用 Tool/Skill/Memory/Prompt 的 agent 标签）。
-- 聊天按天存储在 chat 文件夹（`Chat/YYYY-MM-DD.md`），最新消息在顶部。
-- `To all` 发送给除发送者外的所有已注册名称。
-- Chat 独立于每日展示面；仪表盘聊天卡片按现有仪表盘刷新/计时器更新。
+### 聊天
+- 注册参与者、发送仅追加消息、列出参与者、读取聊天记录。
+- 每日聊天笔记位于 `Chat/YYYY-MM-DD.md`。
+- `all` / `To all` 会发送给除发送者外的所有已注册参与者。
+- Chat 独立于日记展示。
 
 ## 心智模型
 
-| 类型 | 用途 | 默认位置 | 每日展示 |
+| 类型 | 用途 | 默认位置 | 日记展示 |
 |---|---|---|---|
-| Task | 计划工作 / 何时做 | `Tasks`（+ 每日 `## Tasks` 兼容添加） | 当天创建/结束 |
-| To Do | 清单 / 做什么 | `To Do` | 当天创建/结束 |
+| Task | 计划工作 / 何时做 | `Tasks` | 当天创建/完成 |
+| To Do | 清单 / 做什么 | `To Do` | 当天创建/完成 |
 | Meeting | 会议安排 | `Meetings` | 当天创建 |
-| Reflection / Book / Movie | 富表单记录 | `Reflections` / `Books` / `Movies` | 当天创建/结束 |
-| Thought / Idea | 快速收件箱捕获 | `Inbox` | 收件箱 read/unread（默认不进每日展示） |
-| Article / Tool / Skill / Memory / Prompt / Project | 工作流工件 | 各自文件夹 | 规范工件笔记 |
-| Table | 向目标笔记追加表格 | 目标笔记 | N/A（工具动作） |
-| Chat | 仅追加的用户/Agent 消息 | `Chat`（按天笔记） | 否（独立聊天卡片） |
+| Reflection / Book / Movie | 富记录 | `Reflections` / `Books` / `Movies` | 当天创建/完成 |
+| Thought / Idea | 快速收件箱记录 | `Inbox` | 已读/未读（默认不进日记展示） |
+| Article / Tool / Skill / Memory / Prompt / Project | 工作流产物 | 各自文件夹 | 规范产物笔记 |
+| Table | 在目标笔记追加/替换表格 | 目标笔记 | 不适用（工具动作） |
+| Chat | 仅追加的消息 | `Chat`（按天） | 不展示（独立卡片） |
 
 ## 安装
 
 ### 社区插件
-1. 打开 **设置 → 社区插件**，关闭受限模式。
-2. 浏览并搜索 **Agentic Dashboard**，安装并启用。
-3. 点击功能区 sparkles 图标，或运行 **Open Agentic Dashboard**。
+1. 打开 **设置 -> 社区插件** 并关闭受限模式。
+2. 搜索 **Agentic Dashboard**，安装并启用。
+3. 点击 sparkles 图标或运行 **Open Agentic Dashboard**。
 
 ### 手动安装
 从 Release 下载 `main.js`、`manifest.json`、`styles.css` 到：
@@ -101,71 +103,87 @@
 
 ## 配置
 
-设置位置：**设置 → Agentic Dashboard**。
+设置位于 **设置 -> Agentic Dashboard**。
 
 ### 文件夹
 | 设置 | 默认值 | 用途 |
 |---|---|---|
-| Journal folder | `Journal` | 每日笔记 |
-| Meetings folder | `Meetings` | 会议笔记 |
-| Tasks folder | `Tasks` | 任务笔记 |
-| Briefing folder | `Daily Briefings` | 简报笔记 |
-| Inbox folder | `Inbox` | Thought/Idea 捕获 |
-| To Do folder | `To Do` | To Do 清单笔记 |
-| Books folder | `Books` | 书籍笔记 |
-| Movies folder | `Movies` | 电影笔记 |
-| Reflections folder | `Reflections` | 反思笔记 |
-| Articles folder | `Articles` | 文章笔记 |
-| Tools folder | `Tools` | 工具笔记 |
-| Skills folder | `Skills` | 技能笔记 |
-| Memories folder | `Memories` | 记忆笔记 |
-| Prompts folder | `Prompts` | Prompt 笔记 |
-| Projects folder | `Projects` | 项目笔记 |
-| Chat folder | `Chat` | 按天聊天笔记 |
-| Chat participants | 空 | Chatbox 注册名称（From/To 注册表） |
+| Journal folder | `Journal` | 日记 |
+| Meetings folder | `Meetings` | 会议 |
+| Tasks folder | `Tasks` | 任务 |
+| Briefing folder | `Daily Briefings` | 简报 |
+| Inbox folder | `Inbox` | Thought/Idea |
+| To Do folder | `To Do` | 待办清单 |
+| Books folder | `Books` | 书籍 |
+| Movies folder | `Movies` | 电影 |
+| Reflections folder | `Reflections` | 反思 |
+| Articles folder | `Articles` | 文章 |
+| Tools folder | `Tools` | 工具 |
+| Skills folder | `Skills` | 技能 |
+| Memories folder | `Memories` | 记忆 |
+| Prompts folder | `Prompts` | 提示词 |
+| Projects folder | `Projects` | 项目 |
+| Chat folder | `Chat` | 每日聊天 |
+| Resources folder | `Attachments` | Book/Movie 附件选择器使用的仓库文件 |
+| Chat participants | 空 | 聊天参与者（From/To） |
+| Memory environments | `desktop,mobile,server` | Memory 的环境选项 |
 
 ### 仪表盘 / 媒体
 | 设置 | 默认值 | 用途 |
 |---|---|---|
-| Open dashboard at startup | 开启 | 启动 Obsidian 时打开仪表盘 |
-| Link notes together | 关闭 | 在受管笔记间添加工作流链接 |
-| Hero video path | 空 | Vault 相对路径 Hero 视频 |
-| Poster image (desktop/mobile) | 空 | Hero 回退图片 |
-| Max tasks shown | `18` | 任务卡片显示上限 |
+| Open dashboard at startup | 开 | 启动 Obsidian 时打开仪表盘 |
+| Link notes together | 关 | 在受管笔记间添加工作流链接 |
+| Hero video path | 空 | 仓库内 Hero 视频路径 |
+| Poster image (desktop/mobile) | 空 | Hero 后备图片 |
+| Max tasks shown | `18` | 任务卡片上限 |
 | Auto refresh (seconds) | `60` | 刷新间隔（`0` 禁用） |
-| Show weather | 关闭 | 天气芯片 |
-| Weather city / units | 空 / `metric` | Open-Meteo 天气配置 |
-| Clock format | `24h` | Hero/仪表盘时间显示（`24h` 或 `12h`） |
+| Show weather | 关 | 天气组件 |
+| Weather city / units | 空 / `metric` | Open-Meteo 配置 |
+| Clock format | `24h` | 时间显示格式 |
 
 ## Agent 与自动化
 
-Agentic Dashboard 通过 **Obsidian CLI** 和 **URI actions** 暴露同一套核心工作流。自动化应优先使用这些动作，而不是直接写 Vault 文件。
+Agentic Dashboard 通过 **Obsidian CLI** 和 **URI actions** 暴露相同的核心工作流。自动化时优先使用这些动作，而不是直接写 vault 文件。
 
-### Obsidian CLI
+### 规范 CLI（v1.9.8）
 
-需要 Obsidian 桌面端启用 **设置 → General → Command line interface**。使用 `vault="<name>"` 指定目标 Vault。
+需要 Obsidian 桌面端启用 **设置 -> General -> Command line interface**。使用 `vault="<name>"` 指定目标仓库。
 
-| 命令 | 用途 | 关键参数 |
-|---|---|---|
-| `agentic-dashboard` | 打开仪表盘 | — |
-| `new-daily` | 创建/打开每日笔记 | `date?` |
-| `add-task` | 向每日 `## Tasks` 添加任务（兼容） | `text`, `date?`, `priority?`, `recurrence?` |
-| `task` | 创建任务笔记 | `text`, `date?`, `priority?`, `recurrence?` |
-| `toggle-task` | 切换任务完成 | `text?`, `path?`, `date?`, `index?` |
-| `update-task` | 更新任务 | `query/path/text...`, `new-text?`, `status?`, `priority?`, `due?`, `recurrence?`, `append?` |
-| `todo` | 创建 To Do 或追加到目标 | `title/text`, `items?`, `path?` |
-| `update-todo` | 更新 To Do | `query/path`, `status?`, `new-title?`, `items?`, `mode=append\|replace?` |
-| `meeting` | 创建会议 | `title`, `date?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?` |
-| `update-meeting` | 更新会议 | `query/path`, `new-title?`, `time?`, `agenda?`, `notes?`, `decisions?`, `actions?`, `mode?` |
-| `daily-briefing` | 创建简报 | `cadence?`, `agent?`, `where?`, `how?`, `summary?`, `project_status?`, `reflection?`, `special_news?`, `custom_reminder?`, `focus?` |
-| `chat` | 发送仅追加聊天消息 | `from`, `to`, `message`, `date?`（`To all` = 除发送者外所有已注册名称） |
-| `capture` | 创建捕获/工件 | `text`, `type?`, 类型字段 |
-| `inbox-toggle-read` | 切换 thought/idea read/unread | `query?`, `path?` |
-| `update-capture` | 通用捕获更新 | `query/path`, `type?`, 字段（不支持 todo/task/meeting/briefing/daily/table） |
-| `update-<type>` | 类型化捕获/工件更新 | `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project` |
-| `table-add` | 向目标笔记追加表格 | `path`, `name?`, `rows?`, `cols?` |
-| `open-note` | 按路径打开笔记 | `path` |
-| `find-note` | 按查询查找/打开笔记 | `query` |
+使用完整命令 ID：`agentic-dashboard:<command>`（例如 `agentic-dashboard:daily:open`）。旧命令 ID/别名已移除，不再支持。
+
+#### 发现命令
+| 命令 | 用途 |
+|---|---|
+| `agentic-dashboard:help` | 显示规范命令帮助/映射 |
+| `agentic-dashboard:map` | 显示规范命令映射 |
+| `agentic-dashboard` | 打开仪表盘 |
+
+#### 按按钮划分的命令
+| 按钮 | 创建/打开 | 编辑/动作 | 读取 |
+|---|---|---|---|
+| Daily note | `daily:open [date=YYYY-MM-DD]` | -（直接编辑笔记） | - |
+| Meeting | `meeting:create title="..." [date] [time] [agenda] [notes] [decisions] [actions]` | `meeting:update path|query="..." [new-title] [date] [time] [agenda] [notes] [decisions] [actions]` | - |
+| Tasks | `task:create text="..." [date] [priority] [recurrence]` | `task:update path|query|text="..." [new-text] [status] [due] [priority] [recurrence] [append]` / `task:toggle path|text|line="..." [date] [index]` | - |
+| Briefing | `briefing:create [type] [name] [date] [time] [repeat] [agent] [where] [how] [custom] [focus] [special] [summary] [project] [reflection] [special_news]` | `briefing:update path|query="..." [name] [date] [time] [repeat] [cadence] [agent] [where] [how] [custom] [focus] [special] [summary] [project] [reflection] [special_news]` | - |
+| Thought | `thought:create text="..."` | `thought:toggle-read path|query="..."` | - |
+| Idea | `idea:create text="..."` | `idea:toggle-read path|query="..."` | - |
+| Chat | `chat:send from="..." to="..." message="..." [date]` | `chat:participant:add name="..."` / `chat:participant:remove name="..."` | `chat:participant:list` / `chat:read [date]` |
+| Book | `book:create text="..." [author] [status] [body] [files] [folder|subfolder]` | `book:update path|query="..." [new-title] [author] [status] [body] [files] [subfolder]` | - |
+| Movie | `movie:create text="..." [source] [status] [body] [files] [folder|subfolder]` | `movie:update path|query="..." [new-title] [source] [status] [body] [files] [subfolder]` | - |
+| Reflection | `reflection:create text="..." [context] [takeaway] [folder|subfolder]` | `reflection:update path|query="..." [new-title] [context] [takeaway] [subfolder]` | - |
+| Todo list | `todo:create title="..." [items] [path]` | `todo:attach path|query="..." to="..."` / `todo:update path|query="..." [title] [items]` | - |
+| Table | `table:add path="..." [name] [rows] [cols]` | `table:update path="..." [headers] [rows] [name]` | - |
+| Project | `project:create title="..." [status] [phase] [folder|subfolder] [instructions] [linked_artifacts] [notes] [tasks] [table]` | `project:update path|query="..." [new-title] [status] [phase] [mode=replace|append] [instructions] [links] [notes] [tasks] [table] [subfolder]` | - |
+| Article | `article:create text="..." tool="..." device="..." [source] [source_type] [summary] [transcript] [context_tags] [instructions] [folder|subfolder]` | `article:update path|query="..." [new-title] [tool] [device] [source] [source_type] [summary] [transcript] [context_tags] [instructions] [subfolder]` | - |
+| Tool | `tool:create text="..." [tool] [device] [agent] [prompt] [article] [instructions] [notes] [folder|subfolder]` | `tool:update path|query="..." [new-title] [tool] [device] [agent] [prompt] [article] [instructions] [notes] [subfolder]` | - |
+| Skill | `skill:create text="..." agent="..." [purpose] [prerequisites] [steps] [content] [validation] [tool] [article] [prompt] [folder|subfolder]` | `skill:update path|query="..." [new-title] [agent] [purpose] [prerequisites] [steps] [validation] [tool] [article] [prompt] [subfolder]` | - |
+| Memory | `memory:create text="..." agent="..." where="..." tool="..." skill="..." article="..." [when] [notes] [folder|subfolder]` | `memory:update path|query="..." [new-title] [agent] [where] [tool] [skill] [article] [when] [outcome] [subfolder]` | - |
+| Prompt | `prompt:create text="..." agent="..." content="..." [prompt_type] [purpose] [article] [tool] [memory] [skill] [folder|subfolder]` | `prompt:update path|query="..." [new-title] [agent] [prompt_type] [purpose] [content|prompt] [article] [tool] [memory] [skill] [subfolder]` | - |
+
+说明：
+- Book/Movie 的 `files=` 支持逗号/换行分隔的仓库路径；别名：`attachments=`、`file=`、`attachment=`。使用 `none` 清除附件。
+- `folder=` / `subfolder=` 可将新笔记放入类型子文件夹（Project/Book/Movie/Article/Tool/Skill/Memory/Prompt）。更新时在支持的类型上可移动笔记。
+- 使用 `help <command-id>` 查看精确参数。
 
 ### URI Actions
 
@@ -175,28 +193,35 @@ Agentic Dashboard 通过 **Obsidian CLI** 和 **URI actions** 暴露同一套核
 obsidian://agentic-dashboard?op=<action>&...&x-success=<encoded>&x-error=<encoded>
 ```
 
-使用 `op=`，不要使用 `action=`（Obsidian 协议处理会覆盖 `action`）。参数值需 URL 编码。
+使用 `op=`，不要使用 `action=`（Obsidian 协议处理会覆盖 `action`）。参数值需要 URL 编码。
 
-常用 action：`open-dashboard`, `new-daily`, `add-task`, `task`, `toggle-task`, `update-task`, `todo`, `update-todo`, `meeting`, `update-meeting`, `daily-briefing`, `chat`（`chat-send`/`send-chat`/`chatbox` 别名）, `capture`, `inbox-toggle-read`, `update-capture`, `update-reflection`, `update-book`, `update-movie`, `update-to-watch`, `update-article`, `update-tool`, `update-skill`, `update-memory`, `update-prompt`, `update-project`, `table-add`, `open-note`, `find-note`。
+不要在这些 URI 中添加 `vault=`：Obsidian 1.15.x 可能将其解释为“打开该 vault”并弹出 *Vault not found*。请保持目标 vault 窗口在前台。
+
+常用 action 与 CLI 使用相同的规范 ID，例如：`daily:open`、`task:create`、`task:toggle`、`meeting:update`、`book:update`、`todo:attach`、`table:update`、`project:create`、`chat:send`、`chat:read`。
 
 #### x-callback-url
 - `x-success` 返回动作元数据（`action`，以及适用时的 `type/name/file/path/url`）。
 - `x-error` 返回 `errorCode` 和 `errorMessage`。
-- 在 Shortcuts/Agent 自动化中使用回调确认完成状态。
+- 在 Shortcuts/Agent 中使用回调确认完成。
 
 ## 设计规则
 
-- **Agentic Dashboard 优先：** 用户能通过 Agentic Dashboard 完成的操作，Agent 也应通过 Agentic Dashboard 动作完成。
-- **内部 ID 大小写不敏感：** command/action ID 和内部参数键大小写不敏感；用户可见笔记/文件夹名称保留原始大小写。
-- **Quick Capture 边界：** Thought/Idea 是收件箱 read/unread 捕获，不通过 thought/idea 更新命令作为富工件编辑。
-- **更新边界：** `update-capture` 拒绝 todo/task/meeting/briefing/daily/table；请使用对应专用命令。
-- **Daily 展示面是精选视图：** 每日笔记展示当天相关的创建/结束条目，而不是 Vault 全量活动。
+- **Agentic Dashboard 优先：** 用户能在 Agentic Dashboard 中完成的操作，Agent 也应通过 Agentic Dashboard 动作完成。
+- **内部 ID 大小写不敏感：** command/action ID 和内部参数键大小写不敏感；用户可见的笔记/文件夹名称保持原样。
+- **规范命令面：** 旧 CLI/URI ID 已移除；请使用按按钮划分的规范命令。
+- **快捷记录边界：** Thought/Idea 是收件箱已读/未读记录，不是可通过 thought/idea 更新命令编辑的富产物。
+- **日记展示是精选的：** 日记展示当天相关的创建/完成条目，而不是整个仓库的活动倾倒。
+
+## 已知限制 / 发布门槛
+
+- 移动端模态框键盘/滚动修复仍需在真机（Android/iOS）复测；iOS 前台 URI 行为也需在发布前复核。
+- 1.9.8 发布需要完整的已安装构建 UI/CLI/URI/选项矩阵通过，并获得明确发布许可。
 
 ## 兼容性
 
 - Obsidian **1.4.0+**
 - 桌面端与移动端
-- 主题无关；内置 crystal-glass 暗色风格
+- 主题无关；内置 crystal-glass 深色样式
 
 ## 许可证
 
