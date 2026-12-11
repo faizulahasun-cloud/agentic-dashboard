@@ -158,7 +158,7 @@ This repo ships an Agent Skill at `skill/agentic-dashboard-cli/` (Agent Skills f
 
 The skill uses progressive disclosure: metadata is small, `SKILL.md` loads on activation, and references/assets load only when needed. Use CLI/URI commands instead of direct file edits so plugin validation, frontmatter/section contracts, links/attachments, and daily linking stay consistent.
 
-### Canonical CLI (v1.9.8)
+### Canonical CLI (v1.9.9)
 
 Requires Obsidian desktop with **Settings -> General -> Command line interface** enabled. Target a specific vault with `vault="<name>"`.
 
@@ -229,7 +229,7 @@ Common actions use the same canonical IDs as CLI, for example: `daily:open`, `ta
 ## Known Limitations / Release Gates
 
 - Physical-phone keyboard/scroll retest is still required for mobile modal UX changes (Android/iOS), and iOS foregrounding behavior should be re-verified before release.
-- 1.9.8 release requires a full installed-build UI/CLI/URI/options matrix pass and explicit publish permission.
+- 1.9.9 release requires a full installed-build UI/CLI/URI/options matrix pass and explicit publish permission.
 
 ## Compatibility
 
