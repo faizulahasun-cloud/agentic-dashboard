@@ -16,10 +16,10 @@ const {
 } = obsidian;
 
 /* ════════════════════════════════════════════════════════════════
-   ✦ HERMES DASHBOARD — constants & helpers
+   ✦ AGENTIC DASHBOARD — constants & helpers
    ════════════════════════════════════════════════════════════════ */
 
-const VIEW_TYPE_HERMES_DASHBOARD = 'agentic-dashboard-view';
+const VIEW_TYPE_AGENTIC_DASHBOARD = 'agentic-dashboard-view';
 
 const DEFAULT_SETTINGS = {
   openOnStartup: true,
@@ -474,7 +474,7 @@ function fromNow(ts) {
    ✦ Dashboard view
    ════════════════════════════════════════════════════════════════ */
 
-class HermesDashboardView extends ItemView {
+class AgenticDashboardView extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
     this.plugin = plugin;
@@ -485,12 +485,12 @@ class HermesDashboardView extends ItemView {
     this._calendarNotes = new Set();
   }
 
-  getViewType() { return VIEW_TYPE_HERMES_DASHBOARD; }
+  getViewType() { return VIEW_TYPE_AGENTIC_DASHBOARD; }
   getDisplayText() { return 'Agentic dashboard'; }
   getIcon() { return 'sparkles'; }
 
   async onOpen() {
-    this.root = this.contentEl.createDiv({ cls: 'hermes-dashboard hd-root' });
+    this.root = this.contentEl.createDiv({ cls: 'agentic-dashboard hd-root' });
     await this.renderAll();
     this.registerInterval(window.setInterval(() => this.tickClock(), 1000));
     this.tickClock();
@@ -2970,7 +2970,10 @@ class HdBriefingModal extends Modal {
     const customReminder = field('Custom reminder', 'textarea', 'Specific task/job/reminder to include');
     const focus = field('Focus / extra instructions', 'textarea', 'What should this briefing focus on?');
 
-    const save = root.createEl('button', { cls: 'mod-cta', text: this.editingPath ? 'Update briefing' : 'Create briefing' });
+    const btnRow = root.createDiv({ cls: 'hd-form-btns' });
+    const cancel = btnRow.createEl('button', { text: 'Cancel' });
+    cancel.addEventListener('click', () => this.close());
+    const save = btnRow.createEl('button', { cls: 'mod-cta', text: this.editingPath ? 'Update briefing' : 'Create briefing' });
     const loadBriefing = async (path) => {
       this.editingPath = path || null;
       this.titleEl.setText(this.editingPath ? 'Edit Briefing' : 'Briefing');
@@ -3098,14 +3101,14 @@ class HdChatModal extends Modal {
     toAllWrap.createEl('label', { text: 'To all (everyone except sender)', attr: { for: 'hd-chat-toall' } });
     const selectedTo = new Set();
 
+    const btnRow = form.createDiv({ cls: 'hd-form-btns' });
+    const cancel = btnRow.createEl('button', { text: 'Cancel' });
+    const send = btnRow.createEl('button', { cls: 'mod-cta', text: 'Send' });
+
     const footer = form.createDiv({ cls: 'hd-form-footer' });
     const msgRow = footer.createDiv({ cls: 'hd-form-row' });
     msgRow.createEl('label', { text: 'Message' });
     const msg = msgRow.createEl('textarea', { cls: 'hd-input hd-textarea', attr: { rows: 4, placeholder: 'Plain message...' } });
-
-    const btnRow = footer.createDiv({ cls: 'hd-form-btns' });
-    const cancel = btnRow.createEl('button', { text: 'Cancel' });
-    const send = btnRow.createEl('button', { cls: 'mod-cta', text: 'Send' });
 
     const renderToList = () => {
       const participants = this.plugin.getChatParticipants();
@@ -3371,6 +3374,9 @@ class HdTodoModal extends Modal {
     this.titleEl.setText('Todo list');
     this.modalEl.addClass('hd-modal');
     const root = this.contentEl.createDiv({ cls: 'hd-form' });
+    const topBtns = root.createDiv({ cls: 'hd-form-btns' });
+    const closeBtn = topBtns.createEl('button', { text: 'Close' });
+    closeBtn.addEventListener('click', () => this.close());
     const attachToPath = String(this.opts.attachToPath || '').trim().replace(/\\/g, '/');
     const attachFile = attachToPath ? this.app.vault.getAbstractFileByPath(attachToPath) : null;
     const attachLabel = attachFile instanceof TFile ? attachFile.basename : '';
@@ -3549,6 +3555,9 @@ class HdTableToolModal extends Modal {
     this.titleEl.setText('Table tool');
     this.modalEl.addClass('hd-modal');
     const root = this.contentEl.createDiv({ cls: 'hd-form' });
+    const topBtns = root.createDiv({ cls: 'hd-form-btns' });
+    const closeBtn = topBtns.createEl('button', { text: 'Close' });
+    closeBtn.addEventListener('click', () => this.close());
 
     // ── Add table to target note ──
     root.createEl('h4', { text: 'Add table to note' });
@@ -3706,7 +3715,7 @@ class HdTableToolModal extends Modal {
    ✦ Settings tab
    ════════════════════════════════════════════════════════════════ */
 
-class HermesDashboardSettingTab extends PluginSettingTab {
+class AgenticDashboardSettingTab extends PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -4065,12 +4074,12 @@ class HermesDashboardSettingTab extends PluginSettingTab {
    ✦ Plugin
    ════════════════════════════════════════════════════════════════ */
 
-class HermesDashboardPlugin extends Plugin {
+class AgenticDashboardPlugin extends Plugin {
   async onload() {
     await this.loadSettings();
     this.weather = { geo: null, data: null, lastFetch: 0, fetching: false };
 
-    this.registerView(VIEW_TYPE_HERMES_DASHBOARD, (leaf) => new HermesDashboardView(leaf, this));
+    this.registerView(VIEW_TYPE_AGENTIC_DASHBOARD, (leaf) => new AgenticDashboardView(leaf, this));
 
     this.addRibbonIcon('sparkles', 'Open dashboard', () => this.activateView());
     this.addCommand({
@@ -4079,7 +4088,7 @@ class HermesDashboardPlugin extends Plugin {
       callback: () => this.activateView(),
     });
 
-    this.addSettingTab(new HermesDashboardSettingTab(this.app, this));
+    this.addSettingTab(new AgenticDashboardSettingTab(this.app, this));
     this.setupMobileKeyboardViewport();
 
     // agent / automation entry point: obsidian://agentic-dashboard?...
@@ -4251,7 +4260,7 @@ class HermesDashboardPlugin extends Plugin {
 
   async activateView() {
     const { workspace } = this.app;
-    const existing = workspace.getLeavesOfType(VIEW_TYPE_HERMES_DASHBOARD)[0];
+    const existing = workspace.getLeavesOfType(VIEW_TYPE_AGENTIC_DASHBOARD)[0];
     if (existing) {
       workspace.revealLeaf(existing);
       return;
@@ -4267,14 +4276,14 @@ class HermesDashboardPlugin extends Plugin {
       }
     }
     if (!leaf) throw new Error('Unable to create a dashboard tab');
-    await leaf.setViewState({ type: VIEW_TYPE_HERMES_DASHBOARD, active: true });
+    await leaf.setViewState({ type: VIEW_TYPE_AGENTIC_DASHBOARD, active: true });
     workspace.revealLeaf(leaf);
   }
 
   refreshViews(delay) {
-    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_HERMES_DASHBOARD)) {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENTIC_DASHBOARD)) {
       const view = leaf.view;
-      if (view instanceof HermesDashboardView) {
+      if (view instanceof AgenticDashboardView) {
         window.setTimeout(() => { if (view && view.root && view.root.isConnected) view.renderAll(); }, delay || 0);
       }
     }
@@ -6612,7 +6621,7 @@ class HermesDashboardPlugin extends Plugin {
     let i = 1;
     while (this.app.vault.getAbstractFileByPath(path)) path = `${folder}/${base} ${++i}.md`;
 
-    const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_HERMES_DASHBOARD)[0]?.view;
+    const view = this.app.workspace.getLeavesOfType(VIEW_TYPE_AGENTIC_DASHBOARD)[0]?.view;
     const data = view?.collectData ? await view.collectData() : null;
     const tasks = data?.tasks || data?.tasksAll || [...(data?.todayTasks || []), ...(data?.dueTasks || [])];
     const meetings = data?.meetings || [];
@@ -7881,4 +7890,4 @@ class HermesDashboardPlugin extends Plugin {
   }
 }
 
-module.exports = HermesDashboardPlugin;
+module.exports = AgenticDashboardPlugin;
