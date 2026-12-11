@@ -1,6 +1,6 @@
 ---
 cssclasses:
-  - hermes-dashboard
+  - agentic-dashboard
 ---
 
 # Dashboard
