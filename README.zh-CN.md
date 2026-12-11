@@ -158,7 +158,7 @@ Agentic Dashboard 通过 **Obsidian CLI** 和 **URI actions** 暴露相同的核
 
 Skill 采用渐进式披露：先加载元数据，激活时加载 `SKILL.md`，仅在需要时加载 references/assets。优先使用 CLI/URI，而不是直接编辑文件，以保持插件校验、frontmatter/章节契约、链接/附件和日记联动一致。
 
-### 规范 CLI（v1.9.8）
+### 规范 CLI（v1.9.9）
 
 需要 Obsidian 桌面端启用 **设置 -> General -> Command line interface**。使用 `vault="<name>"` 指定目标仓库。
 
@@ -228,7 +228,7 @@ obsidian://agentic-dashboard?op=<action>&...&x-success=<encoded>&x-error=<encode
 ## 已知限制 / 发布门槛
 
 - 移动端模态框键盘/滚动修复仍需在真机（Android/iOS）复测；iOS 前台 URI 行为也需在发布前复核。
-- 1.9.8 发布需要完整的已安装构建 UI/CLI/URI/选项矩阵通过，并获得明确发布许可。
+- 1.9.9 发布需要完整的已安装构建 UI/CLI/URI/选项矩阵通过，并获得明确发布许可。
 
 ## 兼容性
 
