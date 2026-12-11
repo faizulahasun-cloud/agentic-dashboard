@@ -4,7 +4,7 @@ description: Operate the Agentic Dashboard Obsidian plugin through canonical CLI
 compatibility: Requires Obsidian with the Agentic Dashboard plugin installed and the Obsidian CLI/URI available.
 metadata:
   author: faizulahasun-cloud
-  version: "1.9.8"
+  version: "1.9.9"
 ---
 
 # Agentic Dashboard CLI
