@@ -1,9 +1,9 @@
 {
   "id": "agentic-dashboard",
   "name": "Agentic Dashboard",
-  "version": "1.9.7",
+  "version": "1.9.8",
   "minAppVersion": "1.4.0",
-  "description": "A crystal-glass daily dashboard: hero, daily note, tasks, meetings, briefing, quick captures, rich forms, and workflow artifacts — with CLI/URI agent actions. No Dataview required.",
+  "description": "A crystal-glass daily dashboard: hero, daily note, tasks, meetings, briefing, quick captures, rich forms, and workflow artifacts - with CLI/URI agent actions. No Dataview required.",
   "author": "MD Fizul Ahasun",
   "isDesktopOnly": false
 }
