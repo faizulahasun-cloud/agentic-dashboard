@@ -145,6 +145,19 @@ Settings are under **Settings -> Agentic Dashboard**.
 
 Agentic Dashboard exposes the same core workflow through **Obsidian CLI** and **URI actions**. For automation, prefer these actions over direct vault-file writes.
 
+### Agent skill (GitHub release asset / repo folder)
+
+This repo ships an Agent Skill at `skill/agentic-dashboard-cli/` (Agent Skills format).
+
+- `skill/agentic-dashboard-cli/SKILL.md` — metadata + trigger + required workflow.
+- `skill/agentic-dashboard-cli/references/guardrails-and-gotchas.md` — required guardrails (read before writes).
+- `skill/agentic-dashboard-cli/references/button-index.md` — button-to-command/template map.
+- `skill/agentic-dashboard-cli/references/cli-uri-commands.md` — canonical CLI/URI command catalog (executable forms).
+- `skill/agentic-dashboard-cli/references/command-examples.md` — copy/adapt examples.
+- `skill/agentic-dashboard-cli/assets/templates/` — note templates.
+
+The skill uses progressive disclosure: metadata is small, `SKILL.md` loads on activation, and references/assets load only when needed. Use CLI/URI commands instead of direct file edits so plugin validation, frontmatter/section contracts, links/attachments, and daily linking stay consistent.
+
 ### Canonical CLI (v1.9.8)
 
 Requires Obsidian desktop with **Settings -> General -> Command line interface** enabled. Target a specific vault with `vault="<name>"`.
