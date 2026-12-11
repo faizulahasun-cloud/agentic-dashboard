@@ -248,6 +248,13 @@
   box-shadow: 0 0 14px rgba(155, 92, 255, 0.45);
 }
 
+.hd-chip-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 28px; align-items: center; }
+.hd-chip-x { margin-left: 6px; border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; font-size: 13px; line-height: 1; opacity: 0.8; }
+.hd-chip-x:hover { opacity: 1; }
+.hd-inline-row { display: flex; gap: 8px; align-items: center; }
+.hd-inline-row .hd-input { flex: 1; }
+.hd-multi-pick { display: flex; flex-direction: column; gap: 8px; }
+
 /* ── Card grid ────────────────────────────────────────────────── */
 .hd-grid {
   display: grid;
@@ -535,6 +542,85 @@
 }
 .hd-form select.hd-input { appearance: auto; }
 .hd-form-btns { display: flex; gap: 8px; justify-content: flex-end; margin-top: 2px; }
+.hd-form-footer { display: flex; flex-direction: column; gap: 12px; }
+
+/* ── Mobile keyboard-aware modals ─────────────────────────────── */
+.is-mobile .hd-modal {
+  position: fixed;
+  top: calc(var(--hd-visible-top, 0px) + 8px);
+  right: 0;
+  bottom: auto;
+  left: 0;
+  transform: none;
+  width: var(--dialog-width, 560px);
+  max-width: var(--dialog-max-width, calc(100vw - 24px));
+  max-height: calc(var(--hd-visible-height, 100dvh) - 16px);
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.is-mobile .hd-modal .modal-content {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 18px 0;
+}
+
+.is-mobile .hd-modal .hd-form {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scroll-padding-bottom: 96px;
+  padding-bottom: calc(12px + var(--safe-area-inset-bottom, 0px));
+}
+
+.is-mobile .hd-modal .hd-modal-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: calc(8px + var(--safe-area-inset-bottom, 0px));
+}
+
+.is-mobile .hd-modal .hd-form-btns {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  padding: 10px 0 calc(10px + var(--safe-area-inset-bottom, 0px));
+  background: var(--modal-background, var(--background-primary));
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.is-mobile .hd-modal .hd-form-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 8px;
+  padding-bottom: calc(8px + var(--safe-area-inset-bottom, 0px));
+  background: var(--modal-background, var(--background-primary));
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.is-mobile .hd-modal .hd-form-footer .hd-form-btns {
+  position: static;
+  margin-top: 0;
+  padding: 8px 0 0;
+  border-top: 0;
+  background: transparent;
+}
+
 .hd-task .hd-task-text {
   flex: 1 1 auto;
   min-width: 0;
@@ -592,3 +678,44 @@
 .hd-chat-route{opacity:.9;}
 .hd-chat-text{font-size:13px;white-space:pre-wrap;word-break:break-word;}
 .hd-card-link{display:inline-block;margin-top:8px;font-size:12px;color:#a687f0;cursor:pointer;}
+
+/* Book/Movie file attachments */
+.hd-attach { display: flex; flex-direction: column; gap: 8px; }
+.hd-attach-top { display: flex; align-items: flex-start; gap: 8px; }
+.hd-attach-top .hd-chip-list { flex: 1; }
+.hd-attach-add {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(177, 140, 255, 0.35);
+  background: rgba(155, 92, 255, 0.14);
+  color: #d9c6ff;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+.hd-attach-add:hover { background: rgba(155, 92, 255, 0.3); }
+.hd-file-pick {
+  border: 1px solid rgba(177, 140, 255, 0.22);
+  border-radius: 9px;
+  padding: 8px;
+  background: rgba(20, 11, 38, 0.55);
+}
+.hd-file-pick .hd-input { margin-bottom: 6px; width: 100%; }
+.hd-file-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.hd-file-item {
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+}
+.hd-file-item:hover { background: rgba(155, 92, 255, 0.18); }
+.hd-file-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hd-file-dir { margin-left: auto; font-size: 11px; color: #8d7fb8; white-space: nowrap; }
+.hd-file-empty { padding: 6px 8px; font-size: 12.5px; color: #8d7fb8; }
+
